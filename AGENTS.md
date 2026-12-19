@@ -24,7 +24,7 @@ Minecraft **1.21.1 Fabric** 模组「肃静」（`hush`），新增生物「姚�
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 .\gradlew.bat build     # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test      # 纯逻辑单测 39 条 / 6 个类，不需要进入游戏（类名与条数见下方代码结构）
+.\gradlew.bat test      # 纯逻辑单测 45 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
 .\gradlew.bat runClient # 开发客户端，日志 run/logs/latest.log
 ```
 
@@ -50,11 +50,15 @@ src/main/java/com/example/hush
 │   └── EntityParticles.java        # 变身、狂怒、拖尾、扬尘粒子（只表现）
 ├── mixin
 │   ├── PlayerSoundMixin.java       # 拦 PlayerEntity#playSound，只补未记录音效
-│   └── LivingEntityArmorMixin.java # 把穿甲值从护甲结算中拆出来
+│   ├── LivingEntityArmorMixin.java # 把穿甲值从护甲结算中拆出来
+│   └── VillageClassroomMixin.java  # 普通平原村庄房屋池：每村 80%、最多一间教室
 ├── registry
 │   ├── ModEntities.java            # 实体类型 + 属性
 │   ├── ModItems.java               # 刷怪蛋
 │   └── ModSounds.java              # 自定义音效事件（转发原版声音，换字幕）
+├── spawn
+│   ├── ClassroomPolicy.java        # 村庄级 80% 判定与「最多一间」状态机（纯逻辑，有单测）
+│   └── ClassroomStructure.java     # 教室模板 ID、普通平原房屋池键、池元素单例
 └── combat
     ├── CombatProfile.java          # 四阶段纯数值表（阈值/护甲/伤害/距离/节奏），有单测
     ├── AttackBand.java             # 距离 → 攻击档（顺序即优先级），有单测
@@ -68,6 +72,8 @@ src/test/java/com/example/hush
 │   └── AttackBandTest.java         # 距离 → 攻击档查表（6）
 ├── hearing
 │   └── AngerLedgerTest.java        # 愤怒、配对窗口、限频、衰减的 JUnit 用例（12）
+├── spawn
+│   └── ClassroomPolicyTest.java    # 80/100 概率边界、只掷一次、建成后不再提供（6）
 └── entity
     └── TeleportSearchTest.java     # 传送落点的 3×3 边界足迹（1）
 src/client/java/com/example/hush/client
@@ -100,6 +106,8 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 19. 部分穿甲只能用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`，**不要**拆成两次 `damage()`；原因见踩坑 2。
 20. 阶段 4 的额外增益由「跌破 30%」事件触发，冷却 1200 tick，可重复；不能每 tick 重刷。
 21. 空闲传送落点的 3×3 足迹必须完整位于 `WorldBorder` 内；越界跳过，近点/fallback 都无解时留在原位并在 100 tick 后重试。
+22. 平原村庄教室只在普通平原村庄的 `minecraft:village/plains/houses` 主池插入：`ClassroomPolicy.CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`，每个村庄只掷一次；命中后最多建成一间（确认教室已进入 `children` 后不再提供）。不要改成覆盖 `houses.json` 或按权重/槽位重复抽取，那会破坏 80% 与每村最多一间。
+23. `data/hush/structure/classroom.nbt` 当前是占位（原版 `plains_small_house_1` 复制件，两个 Jigsaw 的池置为 `minecraft:empty`，室内加姚永寿实体）；实体 NBT 必须保留 `id = hush:yao_yongshou`、`CustomName = {"text":"姚永寿"}`、`PersistenceRequired:1b`、无 `UUID`、不用刷怪笼。用户自制教室直接覆盖该文件，别改代码里的模板 ID。
 
 完整的判定条件、阈值与验收用例见 [docs/SPEC.md](docs/SPEC.md)。
 
@@ -134,6 +142,8 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 19. **版本区间与 Mixin 绑定**：`fabric.mod.json` 写 `>=1.21.1 <1.21.2`（只在 1.21.1 验证过），Mixin 为字符串描述符且 `required: true`；未验证版本会在加载期被拒，不要用「应该兼容」往宽了写。
 20. **冒烟世界必须是超平坦**：注视遮挡断言依赖 0,0 附近是空气；`run/server.properties` 不写 `level-type=minecraft:flat` 时玩家会埋在默认地形里，射线永远被挡、`GAZE` 不触发。CI 与本地要写同一份。
 21. **旧存档的羊驼标签**：`Tame`/`ChestedHorse`/`Variant`/`Strength`/`Age` 在新基类下没有对应字段，读档时会被忽略；冒烟用带这些标签的 `summon` 守住「不崩、血量仍 100」。
+22. **教室别只改 `houses.json`**：原版房屋池只按权重反复抽取，保证不了「每村 80%、最多一间」。`VillageClassroomMixin` 重定向的是 `StructurePoolBasedGenerator$StructurePoolGenerator#generatePiece` 里主池的 `getElementIndicesInRandomOrder`（`ordinal = 0`）；命中后把教室放在候选首位让原版碰撞逻辑尝试，下一轮看到 `children` 已有该元素就封顶。不要往 `json` 里追加教室元素或在命中后立刻 `markBuilt()`（教室可能放不下而白占名额）。
+23. **占位模板要小，且清空 Jigsaw 池**：教室占位最终用 `plains_small_house_1`（7×7×7）。复制 NBT 后把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 都改成 `minecraft:empty`：前者不再向外接街道，后者不再生成村民；`name`/`target`/`joint`/`final_state` 保留，室内 `(3.5, 1.0, 3.5)` 放姚永寿。**别改回大占位的 `plains_library_1`（11×10×17）**：实测 74 个普通平原村庄只有 21 间真正落下（大量命中后放不下）；换小房屋后同一批 74 村 64 间、64 次命中全部落下。自制教室也建议只保留朝街的 `building_entrance`，不放刷怪笼、不写 `pool = village/plains/streets`。
 
 ## 验证流程
 
@@ -148,6 +158,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
    ```
 
 4. 按 [docs/SPEC.md 的验收用例](docs/SPEC.md#10-验收用例) 逐条回归，至少覆盖：阶段 1 听觉、24/32 格脱锁、阶段 3/4 永不脱锁、各阶段伤害与穿甲、阶段 4 随机档与增益冷却、回血降档、30 秒（600 tick）退回、刷怪蛋、同类、和平难度、创造模式近战。
+   教室另见 [SPEC §10.1](docs/SPEC.md#101-村庄教室验收)：`/place template hush:classroom` 验证模板与姚永寿 NBT；新建普通平原村庄验证 80% 与每村最多一间；僵尸/其他群系村庄不应出现。
 
 > 测试世界里常残留多只姚永寿（日志会出现多个 `[Yao#id]`），先 `/kill` 再测。
 

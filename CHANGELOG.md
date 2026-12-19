@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 新增
+
+- **平原村庄教室**：普通平原村庄在自然生成时有 **80%** 概率生成一间 `hush:classroom`，每个村庄最多一间；只走 `minecraft:village/plains/houses` 主池，僵尸村庄与沙漠/热带草原/雪原/针叶林村庄不受影响。实现方式为 `VillageClassroomMixin` 重定向原版 `StructurePoolGenerator#generatePiece` 的主池选取，按村庄只掷一次 `nextInt(100)`，命中后把教室放到候选首位并交给原版碰撞逻辑尝试，确认教室进入 `children` 后不再提供；**不覆盖原版 `houses.json`**。纯逻辑 `ClassroomPolicy`（`CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`）新增 `ClassroomPolicyTest` 6 条（概率恰为 80/100、边界、只掷一次、建成后不再提供），单测总数 45 条 / 7 个类
+- **占位教室模板** `data/hush/structure/classroom.nbt`：以原版 `minecraft:village/plains/houses/plains_small_house_1`（7×7×7）为底复制，把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 改为 `minecraft:empty`（不再向外接子部件，也不会顺带生成村民），并在室内 `(3.5, 1.0, 3.5)` 写入一只 `hush:yao_yongshou`：`CustomName = {"text":"姚永寿"}`、`CustomNameVisible:1b`、`PersistenceRequired:1b`、`Health:100.0f`、无 UUID、不使用刷怪笼。用户之后制作并导出真实教室 NBT 后直接覆盖该文件即可，无需改代码、模板 ID 或房屋池；本次没有制作实际教室模型。开发中曾用 `plains_library_1`（11×10×17）占位，实测 74 个平原村庄只有 21 间真正落下（命中后常放不下），故换成小房屋占位
+- **本地验证（1.21.1 开发服务端，种子 `hushclassroom`，`-Dhush.debug=true`）**：`/place template hush:classroom` 生成恰好一只姚永寿，`CustomName` 为「姚永寿」、`PersistenceRequired:1b`、`Health:100.0f`，卸载区块保存后重进仍在。用 `/locate structure minecraft:village_plains` 触发生成并解析区域文件：74 个普通平原村庄中 64 个含恰好一间 `hush:classroom`（86.5%，固定 80% 的有限样本波动；调试日志 74 次判定 = 64 generate + 10 skip，64 次命中全部落下），没有任何村庄超过一间；第一轮普通候选采样里的 23 个雪原、6 个针叶林、1 个热带草原村庄均为 0 间。对含教室的村庄强制加载教室包围盒覆盖的两个区块后，教室包围盒内恰好一只姚永寿，位置 `(-350.61, 68.0, 3289.17)` 在教室 `[-355,67,3285]..[-349,73,3291]` 内
+
 ### 修复
 
 - 阶段 2/3/4 的距离档改为连续覆盖：阶段 2/3 为 `(5,16]` 口水、`(16,32]` / `(16,48]` 声波，阶段 4 为 `(5,16]` 口水、`(16,24]` 随机、`(24,64]` 声波；消除 16~17、24~25 格的“站桩不打”死区。`AttackBandTest` 增加 16.1/24.1 边界用例（5 → 6 条，单测总数 39）
@@ -59,6 +65,7 @@
 
 ### 文档
 
+- 同步平原村庄教室：SPEC 重写 §12 并新增 §10.1 验收（G1–G7）、资源表与不变量 19/20；API 新增 `spawn` 包接口与 `VillageClassroomMixin`、资源契约 §4.5 与替换模板指南；ARCHITECTURE/COUPLING/AGENTS 更新结构、单测 45 条、Mixin 依赖与踩坑；README 增加「自然生成：平原村庄教室」并更新已知限制
 - SPEC：修正阶段 1「停在 8 格」的描述（实际由 `ProjectileAttackGoal` 决定，8 格只在阶段 2~4 生效）
 - API：删除已移除的 `resolveLockTarget` / `isLockMode` 条目，更新 `DEBUG` 说明
 - 清理实体类里过期的注释（愤怒上限、衰减间隔、传送距离、经验值、商队）

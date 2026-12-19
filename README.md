@@ -24,6 +24,13 @@ Minecraft **1.21.1 Fabric** 模组：新增生物「姚永寿」。
 
 刷怪蛋也在创造模式「刷怪蛋」页签里。装好模组后把 `build/libs/hush-0.1.0-SNAPSHOT.jar` 放进 `mods/`。
 
+## 自然生成：平原村庄教室
+
+- **普通平原村庄**（非僵尸村庄）在自然生成时有 **80%** 概率带一间教室，每个村庄**最多一间**；沙漠、热带草原、雪原、针叶林与僵尸村庄不生成。
+- 教室内固定有一只名为「**姚永寿**」的常驻个体，由模板 NBT 写入（`CustomName`、`PersistenceRequired:1b`，无 UUID）；它平时按现有战斗 AI 行动。
+- 教室目前用原版平原小房屋 `plains_small_house_1` 作为**占位结构**（复制为 `hush:classroom`，两个 Jigsaw 的池已置空）。你可以用 `/place template hush:classroom` 单独预览；进入游戏制作好真正的教室并导出 NBT 后，直接覆盖 `src/main/resources/data/hush/structure/classroom.nbt` 即可，无需改代码。具体接线与实体要求见 [SPEC §12](docs/SPEC.md#12-生成方式平原村庄教室)。
+- 只影响新生成的村庄；已经生成过村庄结构的旧存档不会补发教室。
+
 ## 玩法速览
 
 > 血量按最大生命（100 点）的比例计算。阶段按**当前血量**动态取档；Boss 形态在 80% 以下进入，脱战 30 秒后才会退回普通形态。
@@ -85,7 +92,7 @@ Minecraft **1.21.1 Fabric** 模组：新增生物「姚永寿」。
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 .\gradlew.bat build        # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test         # 纯逻辑单测（阶段表/距离档），不需要进入游戏
+.\gradlew.bat test         # 纯逻辑单测（阶段表/距离档/教室概率），不需要进入游戏
 .\gradlew.bat runClient    # 开发客户端，测试世界 run/saves/新的世界
 .\gradlew.bat runServer    # 无头服务端；配合 ci/fake_player_smoke.py 跑假玩家冒烟
 ```
@@ -108,9 +115,9 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 已知限制
 
-- 本版不会自然生成：只能用刷怪蛋或 `/summon`；结构生成的方案已定（见 [SPEC §12](docs/SPEC.md)），尚未实现。
+- 自然生成的教室目前是占位模板：内容为原版平原小房屋 `plains_small_house_1`（两个 Jigsaw 的池改为 `minecraft:empty`）加一只姚永寿，不是实际教室模型；替换 `data/hush/structure/classroom.nbt` 后即可换成自制教室，旧村庄不补发。概率与封顶由代码保证，但若某个村庄没有任何可放下的房屋槽位，命中也不会凭空生成。仍需刷怪蛋或 `/summon` 才能在其他位置单独获得姚永寿。
 - 行为侧限制见 [SPEC §11](docs/SPEC.md#11-已知限制)：刷怪蛋单面模型、创造模式免疫伤害、和平难度声波归零、部分穿甲 Mixin 可能冲突、听觉只统计玩家。
-- 版本下限按验证范围写死：元数据 `minecraft` 为 `>=1.21.1 <1.21.2`；两个 Mixin 都是 `required: true`，装到未验证版本会在启动时抛 `InvalidMixinException`。
+- 版本下限按验证范围写死：元数据 `minecraft` 为 `>=1.21.1 <1.21.2`；三个 Mixin 都是 `required: true`，装到未验证版本会在启动时抛 `InvalidMixinException`。
 - 客户端外观全部复用原版资源：`textures/entity/zombie/zombie.png`、`EntityModelLayers.ZOMBIE`、`minecraft:entity.llama.*` / `warden.*` 音效事件。原版一改名就是粉黑格或无声，CI 查不出来。
 - 自动化只到服务端：假玩家断言里会切生存挨一发口水，证明「命中且掉血」；具体伤害与穿甲数值、血条/音效/粒子仍需手工或客户端。
 - 注视判定按方块碰撞箱算遮挡：隔墙不算，但玻璃、树叶这类有碰撞箱的方块也会挡住；每 5 tick 采样一次，最多晚 0.25 秒才反应。

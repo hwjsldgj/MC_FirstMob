@@ -30,7 +30,10 @@ com.example.hush
 ├── visual/
 │   ├── EntityParticles      粒子表现（只依赖 ServerWorld 与实体）
 │   └── BossBarView          Boss 血条（追踪玩家、节流、阶段 4 样式）
-├── mixin/                   PlayerSoundMixin、LivingEntityArmorMixin
+├── spawn/
+│   ├── ClassroomPolicy      村庄级 80% 判定与至多一次状态（无 Minecraft 类型）
+│   └── ClassroomStructure   教室模板 ID、普通平原房屋池键与池元素
+├── mixin/                   PlayerSoundMixin、LivingEntityArmorMixin、VillageClassroomMixin
 └── registry/                ModEntities / ModItems / ModSounds
 ```
 
@@ -45,6 +48,7 @@ com.example.hush
 | 粒子表现 | `EntityParticles` | 只读实体状态，不回写 |
 | Boss 血条 | `BossBarView` | 只发给正在追踪的玩家；10 tick 节流；阶段 4 紫色「（狂暴）」 |
 | 挥击动画 | 实体 `ATTACK_START_AGE` | 唯一的 `TrackedData`，客户端按 `age` 插值 |
+| 教室判定/建成状态 | `VillageClassroomMixin` 持有的 `ClassroomPolicy` | 每个 `StructurePoolGenerator`（即每个村庄）一份；只掷一次 80%，确认教室进入 `children` 后封顶 |
 
 ## 4. 本次拆分状态
 
@@ -57,6 +61,7 @@ com.example.hush
 | 五 | 换基类（`LlamaEntity` → `PathAwareEntity`） | 已完成 | 本地冒烟 19/19（属性表、旧羊驼 NBT）；旧存档长期往返仍建议手工验一次 |
 | 六 | 口水去掉 `LlamaSpitEntity` 继承，抄写原版弹道与渲染 | 未开始 | 需要游戏内验证弹道与命中，先注册自有类型（已完成） |
 | 七 | 战斗相关硬编码数值并入 `CombatProfile` | 已完成 | 单测 39 条；听觉/空闲/传送常数属于各自域，保留在实体 |
+| 八 | 平原村庄教室（占位模板 + Mixin 村庄级概率/封顶） | 已完成 | 单元测试 45 条；开发服务端 `/place template hush:classroom` 验证实体 NBT；自然村庄采样见 CHANGELOG |
 
 ## 5. 不做的事
 
@@ -68,7 +73,7 @@ com.example.hush
 
 | 层 | 自动覆盖 | 覆盖不到 |
 | --- | --- | --- |
-| JUnit（39 条） | `CombatProfile` 10、`AngerLedger` 12、`GazeWatch` 5、`SonicCycle` 5、`AttackBand` 6、`TeleportSearch` 1 | 任何 Minecraft 类型；世界边界内外的真实传送 |
+| JUnit（45 条） | `CombatProfile` 10、`AngerLedger` 12、`GazeWatch` 5、`SonicCycle` 5、`AttackBand` 6、`TeleportSearch` 1、`ClassroomPolicy` 6 | 任何 Minecraft 类型；世界边界内外的真实传送；Mixin 与原版 Jigsaw 放置、特定种子的自然村庄频率 |
 | `smoke` 数据包 | 启动、Mixin 应用、实体注册、summon、口水实体 | 客户端 |
 | `smoke` 假玩家（19 项） | 属性表（血量/移速/跟随）、旧羊驼 NBT 忽略、注视冻结日志与背对对照、注视遮挡（墙后不算、拆墙恢复）、注视静止、Boss 形态、阶段 2/3/4 护甲与体型、阶段 4 增益、开火日志、口水命中生存玩家（掉血）、脱战回血 | 具体伤害/穿甲数值、血条/音效/粒子 |
 

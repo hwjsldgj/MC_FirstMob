@@ -147,7 +147,29 @@ public class Hush implements ModInitializer {
 | `TeleportSearch` | `findLandingSpot(ServerWorld, x, baseY, z)`、`isSpaceClear(ServerWorld, BlockPos)` | 传送落点搜索（3×3×4 空地判定；3×3 足迹必须全部在 `WorldBorder` 内）；只读方块，不改变实体状态 |
 | `BossBarView` | `track` / `untrack` / `hide` / `clear` / `update(shouldShow, age, percent, berserk, title)` | Boss 血条：只发给追踪玩家、10 tick 节流、阶段 4 紫色「（狂暴）」；只写血条状态 |
 
-### 3.6 客户端
+### 3.6 村庄教室（`com.example.hush.spawn`）
+
+`ClassroomPolicy` 是纯 Java 的村庄级判定状态机（不依赖 Minecraft，由 `ClassroomPolicyTest` 覆盖）：
+
+| 成员 | 签名 / 值 | 契约 |
+| --- | --- | --- |
+| `CHANCE_PERCENT` | `80` | 每个普通平原村庄生成教室的固定概率（百分比） |
+| `ROLL_BOUND` | `100` | `decide` 的随机数范围 `[0,100)`；`0..79` 命中 |
+| `decide(int roll)` | `boolean` | 每个实例只采用第一次调用，重复调用保留首次结果；越界抛 `IllegalArgumentException` |
+| `isUndecided()` | `boolean` | 还没掷过 |
+| `shouldOffer()` | `boolean` | 命中且未建成时才为 true；每个村庄生成器据此决定是否插入教室候选 |
+| `markBuilt()` | `void` | 教室已进入村庄部件列表后调用；之后不再提供。未命中时调用抛 `IllegalStateException` |
+| `isBuilt()` | `boolean` | 本次村庄是否已经建成教室 |
+
+`ClassroomStructure` 持有模板与池常量：
+
+| 成员 | 值 / 签名 | 说明 |
+| --- | --- | --- |
+| `TEMPLATE_PATH` | `"classroom"` | 模板 ID 为 `hush:classroom`，文件 `data/hush/structure/classroom.nbt` |
+| `PLAINS_HOUSES_POOL` | `RegistryKey<StructurePool>` = `minecraft:village/plains/houses` | 只在这个普通平原村庄主池介入；僵尸村庄与其它群系不生效 |
+| `element()` | `StructurePoolElement` | 本次生成临时插入候选列表的 `legacy_single_pool_element`（`hush:classroom`，`rigid`）；按引用确认已被村庄接受，用于封顶一间 |
+
+### 3.7 客户端
 
 | 类 | 说明 |
 | --- | --- |
@@ -155,12 +177,13 @@ public class Hush implements ModInitializer {
 | `YaoYongshouRenderer` | `MobEntityRenderer`，阴影 0.5，原版僵尸贴图，`EntityModelLayers.ZOMBIE` |
 | `YaoYongshouModel` | `BipedEntityModel`；待机双臂前伸，命中时三段插值抡臂 |
 
-### 3.7 Mixin
+### 3.8 Mixin
 
 | Mixin 类 | 目标 | 方法 | 注入点 | 作用 |
 | --- | --- | --- | --- | --- |
 | `PlayerSoundMixin` | `PlayerEntity` | `playSound(Lnet/minecraft/sound/SoundEvent;FF)V` | `HEAD` | 采集玩家音效，只补没有 GameEvent 的声音 |
 | `LivingEntityArmorMixin` | `LivingEntity` | `applyArmorToDamage(Lnet/minecraft/entity/damage/DamageSource;F)F` | `ModifyVariable(HEAD)` + `Inject(RETURN)` | 先把穿甲值从护甲计算中扣除，结算后加回 |
+| `VillageClassroomMixin` | `StructurePoolBasedGenerator$StructurePoolGenerator` | `generatePiece` | `Redirect`：主池 `StructurePool#getElementIndicesInRandomOrder` 调用（`ordinal = 0`） | 每个村庄只判定一次 80%；命中且未建成时把 `hush:classroom` 插到候选首位；确认进入 `children` 后封顶一间 |
 
 配置：
 
@@ -169,14 +192,14 @@ public class Hush implements ModInitializer {
   "required": true,
   "package": "com.example.hush.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["PlayerSoundMixin", "LivingEntityArmorMixin"],
+  "mixins": ["PlayerSoundMixin", "LivingEntityArmorMixin", "VillageClassroomMixin"],
   "injectors": { "defaultRequire": 1 }
 }
 ```
 
 Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 
-两个 Mixin 都是 `required: true`，注入失败即启动崩溃。`LivingEntityArmorMixin` 是全局注入（目标是 `LivingEntity`，不只本模组实体），与其它修改护甲或包装 `DamageSource` 的模组共存时没有兼容保证。
+三个 Mixin 都是 `required: true`，注入失败即启动崩溃。`LivingEntityArmorMixin` 是全局注入（目标是 `LivingEntity`，不只本模组实体），与其它修改护甲或包装 `DamageSource` 的模组共存时没有兼容保证。`VillageClassroomMixin` 只重定向原版 `StructurePoolGenerator` 抽取主池候选的调用，不覆盖原版房屋池 JSON；`ordinal = 0` 依赖 1.21.1 的调用顺序，升级游戏版本时要重新核对。
 
 ## 4. 资源与数据契约
 
@@ -216,6 +239,15 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 - **不能**写 `"parent": "item/generated"`（会走 `builtin/generated`，忽略自定义 `elements`）。
 - 无 `parent`，内联 `display` / `gui_light`，单个元素 `from [0,0,7.5] to [16,16,7.5]`，`north`/`south` 共面。
 
+### 4.5 村庄教室模板
+
+位置 `data/hush/structure/classroom.nbt`，模板 ID `hush:classroom`。它是普通平原村庄房屋池的模板，不是独立的 `worldgen/structure`；完整规则见 [SPEC §12](SPEC.md#12-生成方式平原村庄教室)。
+
+- **当前是占位**：以原版 `minecraft:village/plains/houses/plains_small_house_1`（7×7×7，DataVersion 3955）为底复制，把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 改成 `minecraft:empty`，再写入一只姚永寿实体。大占位（`plains_library_1`，11×10×17）会因占地太大常放不下，已弃用。用户之后可直接用自己导出的教室 NBT 覆盖同一路径，无需改代码。
+- `entities` 固定一项：`pos = [3.5d, 1.0d, 3.5d]`、`blockPos = [3, 1, 3]`、`nbt.id = "hush:yao_yongshou"`、`nbt.CustomName = '{"text":"姚永寿"}'`、`CustomNameVisible = 1b`、`PersistenceRequired = 1b`、`Health = 100.0f`；不含 `UUID`，不使用刷怪笼。
+- 模板至少保留朝街道的 `building_entrance` Jigsaw（`name = minecraft:building_entrance`、`target = minecraft:building_entrance`、`joint = aligned`、`pool = minecraft:empty`；街道一侧的 `pool = minecraft:village/plains/houses` 负责拼上它）。占位另有 `bottom` Jigsaw 且 `pool` 同样置空，所以不会顺带生成村民。
+- 不提供 `data/minecraft/worldgen/template_pool/village/plains/houses.json` 覆盖；房屋池由 Mixin 在内存中按村庄加入教室。`hush:shrine` 占位已废弃，不提供别名。
+
 ## 5. 稳定度与兼容性
 
 | 级别 | 内容 | 变更规则 |
@@ -250,6 +282,13 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 
 只传 `YaoArmorPiercingDamageSource`，不要拆成两次 `damage()`：同一 tick 的第二次伤害会触发无敌帧而被吞掉。
 
+### 6.4 替换教室模板
+
+1. 在游戏里制作教室，在朝街入口放置一个 `minecraft:jigsaw` 方块：`name` 与 `target` 均为 `minecraft:building_entrance`，`pool` 为 `minecraft:empty`（只需被街道一侧拼接，不再向外接子部件；占位模板即如此），`joint` 为 `aligned`；不要保留刷怪笼。
+2. 把要生成的姚永寿放进教室，用命名牌或命令设为「姚永寿」，确保 `PersistenceRequired:1b`、不写 `UUID`。
+3. 用结构方块保存为模板 `hush:classroom`，覆盖 `src/main/resources/data/hush/structure/classroom.nbt`（或资源包里同路径的同名文件）。
+4. 无需改 Java 或任何 JSON；新建普通平原村庄重新生成即可。已有存档里已生成的村庄不会补发。
+
 ## 7. 日志与排障
 
 | 现象 | 排查点 |
@@ -261,3 +300,6 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 | 和平难度无伤害 | 伤害类型是否 `scaling: never`；声波是否用了 `minecraft:sonic_boom` |
 | 刷怪蛋有厚度/重影 | 模型是否误加 `item/generated` parent |
 | 阶段不变化 | `updateFormState` 是否每 tick 执行；最大生命是否被其他模组覆盖（基值应为 100） |
+| 教室不出现或出现多间 | 启动日志是否有 `InvalidMixinException`；`VillageClassroomMixin` 的目标是否为 `StructurePoolBasedGenerator$StructurePoolGenerator#generatePiece`；是否只走了普通平原村庄 `houses` 主池；单测 `ClassroomPolicyTest` 是否通过 |
+| 想看教室判定过程 | 用 `-Dhush.debug=true` 启动后看 `[Classroom] village roll=<0..99> -> generate/skip`、`offering classroom as first candidate`、`classroom accepted; no more offers for this village`；同一村庄的 `accepted` 至多一次 |
+| 教室有房子但没有姚永寿 | `data/hush/structure/classroom.nbt` 的 `entities` 是否含 `hush:yao_yongshou` 与 `CustomName`；`/place template hush:classroom` 手工验证 |

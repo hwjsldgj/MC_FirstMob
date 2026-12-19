@@ -235,6 +235,7 @@ Boss 阶段的走位与远程攻击统一由 `updateBossCombat` 接管，远程 
 | `data/hush/damage_type/yao_melee.json` | 近战伤害类型（`scaling: never`） |
 | `assets/hush/models/item/yao_yongshou_spawn_egg.json` | 平面刷怪蛋模型（无 parent、无厚度） |
 | `assets/hush/textures/item/yao_yongshou_spawn_egg.png` | 刷怪蛋贴图 |
+| `data/hush/structure/classroom.nbt` | 平原村庄教室模板（当前为占位：原版平原小房屋 `plains_small_house_1` + 姚永寿实体 NBT） |
 
 ## 9. 不变量
 
@@ -256,6 +257,8 @@ Boss 阶段的走位与远程攻击统一由 `updateBossCombat` 接管，远程 
 16. 好奇只在阶段 1 冷静且无目标时触发：40 tick、40 tick 冷却；目标/声波/Boss 形态立即停止。
 17. `Vibrations` 必须在服务端每 tick 推进 `Vibrations.Ticker.tick`，并在 `updateEventHandler` 交给回调。
 18. 阶段 4 额外增益由「跌破 30%」事件触发，冷却 1200 tick，可重复；不能每 tick 重刷。
+19. 平原村庄教室只走普通平原村庄的 `minecraft:village/plains/houses` 主池：每个村庄只判定一次、`CHANCE_PERCENT = 80`；命中后最多建成一间，未命中或已建成后不再提供；不覆盖原版 `houses.json`，僵尸村庄与其他群系不受影响。
+20. 教室里的姚永寿来自模板 NBT：`CustomName` 为 `{"text":"姚永寿"}`、`PersistenceRequired:1b`、无 `UUID`、不使用刷怪笼；每个教室实例固定一只。
 
 ## 10. 验收用例
 
@@ -296,6 +299,18 @@ Boss 阶段的走位与远程攻击统一由 `updateBossCombat` 接管，远程 
 
 冒烟测试固定使用 Carpet **1.4.147**（`f2mvlGrg`，SHA-512 `e6f33d…04151`），只作测试依赖；版本或校验不匹配时下载失败，不自动换最新版。
 
+### 10.1 村庄教室验收
+
+| 编号 | 场景 | 操作 | 期望 |
+| --- | --- | --- | --- |
+| G1 | 模板直放 | `/place template hush:classroom` 一次 | 模板加载成功，恰好一只 `hush:yao_yongshou`，名字为「姚永寿」，`PersistenceRequired:1b`，血量 100 |
+| G2 | 常驻 | 放置后卸载区块/重启再靠近 | 姚永寿仍在教室内，不自然消失 |
+| G3 | 多次放置 | 连续放置两个教室模板 | 每份各一只、互不共享血量，UUID 不重复 |
+| G4 | 自然生成 | 新建普通平原村庄 | 约 80% 的村庄有一间教室，且每个已生成村庄最多一间；判定见 §12.2 |
+| G5 | 范围 | 僵尸村庄、沙漠/热带草原/雪原/针叶林村庄 | 不会被插入 `hush:classroom` |
+| G6 | 替换模板 | 用自己制作的教室 NBT 覆盖 `data/hush/structure/classroom.nbt` | 无需改代码或池文件，新村庄使用新模板；模板内保留姚永寿实体 NBT |
+| G7 | 重载世界 | 教室所在区块卸载后重进 | 教室实体仍在、名字仍为「姚永寿」，不重复生成 |
+
 ## 11. 已知限制
 
 - 刷怪蛋是单面平面模型：侧视是一条线，掉落物转到背面看不到图案。
@@ -307,46 +322,33 @@ Boss 阶段的走位与远程攻击统一由 `updateBossCombat` 接管，远程 
 - 阶段 4 的「狂暴」只改血条表现，不改攻速与伤害。
 - 改名后旧存档中的 `firstmob:` 实体不再注册，需要重新召唤。
 
-## 12. 生成方式（已定：结构生成，未实现）
+## 12. 生成方式：平原村庄教室
 
-当前状态：只能通过刷怪蛋或 `/summon` 获得。实体类型注册为 `SpawnGroup.MISC`，构造时调用 `setPersistent()`，所以既不自然生成，也不会自然消失。
+教室是平原村庄房屋池里的一个**模板**，不是独立的 `worldgen/structure`；它随普通平原村庄生成，不再只是刷怪蛋或 `/summon` 的演示内容。原 `hush:shrine` 占位方案废弃，不保留别名。
 
-目标（已定，本版仍不实现）：后续以「结构生成」出现，随结构一次性生成一只；结构本体暂定为小型遗迹 `hush:shrine`，由数据包提供。
+### 12.1 模板与资源
 
-选择结构生成的理由：
+- 模板 ID：`hush:classroom`；资源随模组 jar 发布：`src/main/resources/data/hush/structure/classroom.nbt`。验收用 `/place template hush:classroom`，不要用 `/place structure`。
+- **当前占位**：模板以原版 `minecraft:village/plains/houses/plains_small_house_1`（7×7×7 的普通平原小房屋）为底复制而来，另做两处改动并写入姚永寿实体：`building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 都改为 `minecraft:empty`（不再向外接街道或生成村民，`name`/`target`/`joint`/`final_state` 保留）；它不是实际教室模型。**为什么不用大占位**：先前用 `plains_library_1`（11×10×17）时因占地大，许多命中后的教室在房屋槽位放不下，本地 74 个村庄仅 21 间真正落下；换 7×7×7 小房屋后 64 次命中全部落下。用户进入游戏制作教室并导出 NBT 后，**直接覆盖该文件即可**，不需要改代码、ID 或房屋池；新生成的村庄会使用新模板。
+- 模板至少保留一个朝街的 `building_entrance` Jigsaw：`name` 与 `target` 均为 `minecraft:building_entrance`、`joint` 为 `aligned`；街道一侧的 Jigsaw 用 `pool = minecraft:village/plains/houses` 来拼接它。占位模板自身的两个 Jigsaw 的 `pool` 均为 `minecraft:empty`，只被街道拼接、不再向外接子部件；自制模板建议同样留空。
+- 池元素由 `ClassroomStructure` 在代码里提供：`legacy_single_pool_element`、`location = hush:classroom`、`projection = rigid`、无额外处理器；不向仓库添加数据包，**不覆盖**原版 `minecraft:village/plains/houses` 池 JSON。
+- 模板 `entities` 固定放一只 `hush:yao_yongshou`：
+  - `id = hush:yao_yongshou`，`CustomName = '{"text":"姚永寿"}'`，`CustomNameVisible = 1b`；
+  - `PersistenceRequired = 1b`，`Health = 100.0f`；
+  - **不写 UUID**（原版放置时移除旧 UUID 再分配，复制不会产生重复 UUID）；不使用刷怪笼。
+  - 占位位置为模板坐标 `(3.5, 1.0, 3.5)`、`blockPos = [3, 1, 3]`（小房屋一层室内靠中央、脚下为地板、两格净空）；换成自制模板时请在导出前把实体放在教室内的安全落脚点。
+- 每个教室实例固定一只；用 `/place template` 或结构方块多次放置时每份各一只。战斗数值与阶段仍只由 `CombatProfile` 决定。
 
-- 它是单体 Boss（100 点生命、四阶段），不该混进夜晚自然刷怪与怪物上限。
-- 结构天然具备「每个结构实例一只」的语义，不需要额外记录已生成坐标。
-- 不改 `SpawnGroup`、不接 `SpawnRestriction`，原版刷怪、怪物上限、`/kill @e[type=monster]` 都不受影响。
-- 与 A26「常驻、不自然消失」一致。
+### 12.2 生成规则（代码）
 
-被否掉的方案：条件生成（Boss 随机刷在玩家附近，难度不可控，还要改 `SpawnGroup` 与上限）；定点触发（依赖命令方块或进度，只适合演示，不适合发布）。
+- 只处理**普通平原村庄**：`VillageClassroomMixin` 仅当 `StructurePoolBasedGenerator.StructurePoolGenerator` 抽取的主池对象就是 `minecraft:village/plains/houses` 时介入。僵尸村庄使用 `minecraft:village/plains/zombie/houses`，沙漠/热带草原/雪原/针叶林村庄使用各自池，都不会被插入教室。
+- 概率固定：`ClassroomPolicy.CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`。每个村庄生成器（即每个平原村庄）第一次遇到普通房屋池时，用本次村庄生成的随机数 `nextInt(100)` 判定一次：`0..79` 命中（恰好 80 个值），`80..99` 不命中。之后同一实例不再重掷；概率不按房屋池权重或槽位数折算。
+- 命中后的放置：把 `hush:classroom` 池元素放到当前房屋池候选列表**首位**，其余原版候选保持原洗牌顺序跟在后面。原版 Jigsaw 的旋转、碰撞与占用检查照常执行；放不下时自然落到后面的普通候选，并在后续房屋槽位继续尝试教室，直到成功或村庄生成结束。
+- **每村最多一间**：`ClassroomPolicy.markBuilt()` 只在 `children` 部件列表里确认出现本次注入的教室元素实例后调用；一旦建成，`shouldOffer()` 永远为 false，后面的槽位不再插入；每次候选列表最多只插入一次；未命中的村庄永远不提供。因此同一村庄不可能出现第二间。
+- 已知边界：如果某个村庄完全没有可容纳任何候选（含教室）的房屋槽位，命中也不会凭空造出位置；正常生成的普通平原村庄都会经房屋池，实际比例以自然生成为准（见 CHANGELOG 的本地采样记录）。
+- 生成只影响新生成的村庄；旧存档里已经生成过 StructureStart 的村庄不会补发教室。
+- 不改变 `SpawnGroup.MISC`、`setPersistent()`、自然刷怪与怪物上限；实体平时只在教室附近按现有战斗 AI 行动。
 
-### 12.1 决策
+### 12.3 验收
 
-| 问题 | 决定 | 说明 |
-| --- | --- | --- |
-| 唯一性 | 每个结构实例一只，结构不重复生成 | 不按玩家距离刷新；同一结构被 `/place` 多次，每份各一只 |
-| 持久化 | 保持 `setPersistent()` | 不自然消失；数量由结构数量封顶，不会随时间堆积 |
-| SpawnGroup | 继续用 `MISC` | 不参与怪物上限、自然刷怪与怪物清理 |
-| 和平难度 | 照常生成，不额外处理 | 与 A22 一致：和平下仍结算伤害，声波为 0 |
-| 听觉初始 | 与 `/summon` 相同 | 阶段 1 听觉与好奇照常生效，不因生成来源给初始愤怒 |
-| 结构本体 | 暂定 `hush:shrine` 小型遗迹，数据包提供 | 外观、战利品、群系与稀有度实现时补；不改任何战斗数值 |
-
-### 12.2 实现前置（未做）
-
-- 结构 NBT、结构集与生物群系标签放在数据包，不塞进模组 jar：换版本不动存档，也不扩大 jar。
-- 结构模板里用实体占位，NBT 至少带 `PersistenceRequired:1b`；模板内**去掉 UUID**，生成时再分配，避免复制出重复 UUID。
-- 生成代码放在 `com.example.hush.spawn`（新包），实体类不感知自己的生成来源。
-- 战斗数值与阶段仍只由 `CombatProfile` 决定，生成方案不改变任何数值。
-
-### 12.3 验收（实现后）
-
-| 编号 | 用例 | 期望 |
-| --- | --- | --- |
-| G1 | `/place structure hush:shrine` 一次 | 恰好一只；血量与阶段按现有规则 |
-| G2 | 卸载并重载区块、重启服务器 | 实体仍在，血量与阶段按存档重算，不回血 |
-| G3 | 连续放置两个结构 | 每份各一只、互不共享血量，不额外复制 |
-| G4 | 自然夜晚挂机 | 不额外自然生成；怪物上限与清理行为不变 |
-| G5 | 和平难度放置并挨打 | 与 A22 一致：伤害照常，声波为 0 |
-| G6 | 用结构方块二次粘贴 | 每份独立，UUID 不重复 |
+见 [§10.1 村庄教室验收](#101-村庄教室验收)；纯概率状态机由 `ClassroomPolicyTest` 覆盖。
