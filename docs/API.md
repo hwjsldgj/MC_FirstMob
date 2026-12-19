@@ -216,6 +216,16 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 - **不能**写 `"parent": "item/generated"`（会走 `builtin/generated`，忽略自定义 `elements`）。
 - 无 `parent`，内联 `display` / `gui_light`，单个元素 `from [0,0,7.5] to [16,16,7.5]`，`north`/`south` 共面。
 
+### 4.5 村庄教室（规划，未实现）
+
+- 模板 ID：`hush:classroom`；它是平原村庄房屋池元素，不是独立结构。
+- 资源随模组 jar 发布：
+  - `data/hush/structure/classroom.nbt`
+  - `data/minecraft/worldgen/template_pool/village/plains/houses.json`（保留原版条目后追加教室元素）
+- 模板内固定一只 `hush:yao_yongshou`，`PersistenceRequired:1b`，无 UUID，不使用刷怪笼。
+- `houses.json` 只能按权重概率抽取，不能保证每个村庄最多一间；该约束留待后续单独设计。
+- 原 `hush:shrine` 占位已废弃；不提供别名。
+
 ## 5. 稳定度与兼容性
 
 | 级别 | 内容 | 变更规则 |

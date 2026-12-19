@@ -108,7 +108,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 已知限制
 
-- 本版不会自然生成：只能用刷怪蛋或 `/summon`；结构生成的方案已定（见 [SPEC §12](docs/SPEC.md)），尚未实现。
+- 本版不会自然生成：只能用刷怪蛋或 `/summon`。教室方案已定：平原村庄按概率生成、资源随模组 jar，见 [SPEC §12](docs/SPEC.md)，尚未实现；`houses.json` 池不能保证“每村庄最多一间”，该约束留待后续单独设计。
 - 行为侧限制见 [SPEC §11](docs/SPEC.md#11-已知限制)：刷怪蛋单面模型、创造模式免疫伤害、和平难度声波归零、部分穿甲 Mixin 可能冲突、听觉只统计玩家。
 - 版本下限按验证范围写死：元数据 `minecraft` 为 `>=1.21.1 <1.21.2`；两个 Mixin 都是 `required: true`，装到未验证版本会在启动时抛 `InvalidMixinException`。
 - 客户端外观全部复用原版资源：`textures/entity/zombie/zombie.png`、`EntityModelLayers.ZOMBIE`、`minecraft:entity.llama.*` / `warden.*` 音效事件。原版一改名就是粉黑格或无声，CI 查不出来。

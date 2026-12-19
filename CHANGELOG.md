@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 文档
+
+- 「教室」方案定稿（未实现）：`hush:classroom` 作为平原村庄房屋池模板，资源放模组 jar 的 `src/main/resources/data/...`，不使用外置数据包；按权重概率生成，模板内固定一只姚永寿。目标约束为每个村庄最多一间，但 `houses.json` 池本身不能保证，留待后续单独设计；`hush:shrine` 占位废弃
+
 ### 修复
 
 - 阶段 2/3/4 的距离档改为连续覆盖：阶段 2/3 为 `(5,16]` 口水、`(16,32]` / `(16,48]` 声波，阶段 4 为 `(5,16]` 口水、`(16,24]` 随机、`(24,64]` 声波；消除 16~17、24~25 格的“站桩不打”死区。`AttackBandTest` 增加 16.1/24.1 边界用例（5 → 6 条，单测总数 39）
@@ -24,7 +28,7 @@
 
 - 实体基类由 `LlamaEntity` 换成 `PathAwareEntity`（阶段五）：保留 `RangedAttackMob` 吐口水，属性表照抄羊驼（移速 0.175、跟随 40、台阶 1、落地 6、摔伤 ×0.5）；去掉幼年/繁殖/骑乘/箱子语义，旧存档里的羊驼标签被忽略；冒烟新增属性表与旧 NBT 两项断言（17 → 19）
 
-- SPEC 第 12 节定案：生成方式选「结构生成」（暂定 `hush:shrine`，数据包提供），保持 `SpawnGroup.MISC` 与 `setPersistent()`；本版仍只支持刷怪蛋与 `/summon`
+- SPEC 第 12 节曾暂定结构生成占位（`hush:shrine`，外置数据包）；本轮已改为模组内置的平原村庄教室，见上方「文档」
 - `fabric.mod.json` 的 `minecraft` 依赖由 `~1.21.1` 收紧为 `>=1.21.1 <1.21.2`：只在 1.21.1 验证过，1.21.2+ 会在加载阶段被拒绝，而不是装上去才发现 Mixin 崩
 - 构建不再写死 JDK 路径：`gradle.properties` 移除 `org.gradle.java.home`，本地与 CI 统一用 `JAVA_HOME` 选择 JDK 21
 - 阶段数值集中到 `com.example.hush.combat.CombatProfile`，实体与 `ModEntities` 改为查表；新增 JUnit 5 单测（`CombatProfileTest`，9 条）
