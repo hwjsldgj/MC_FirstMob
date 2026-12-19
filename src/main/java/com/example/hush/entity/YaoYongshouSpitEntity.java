@@ -40,6 +40,11 @@ public class YaoYongshouSpitEntity extends LlamaSpitEntity {
 		this.knockback = knockback;
 	}
 
+	/**
+	 * 命中回调：无效目标（客户端、非 LivingEntity、主人、同类）直接返回。
+	 * 原版 {@code ProjectileEntity.onCollision} 不在这里 discard，{@code LlamaSpitEntity.onEntityHit}
+	 * 也不 discard，因此提前返回不会跳过弹体销毁；保留该行为以与 1.21.1 原版一致。
+	 */
 	@Override
 	protected void onEntityHit(EntityHitResult entityHitResult) {
 		if (this.getWorld().isClient()) {
