@@ -20,15 +20,27 @@ public abstract class LivingEntityArmorMixin {
 	@ModifyVariable(method = "applyArmorToDamage", at = @At("HEAD"), argsOnly = true)
 	private float hush$excludePiercingFromArmor(float amount, DamageSource source) {
 		if (source instanceof YaoArmorPiercingDamageSource piercingSource) {
-			return Math.max(0.0F, amount - piercingSource.getPiercing());
+			return Math.max(0.0F, amount - hush$effectivePiercing(piercingSource, amount));
 		}
 		return amount;
 	}
 
 	@Inject(method = "applyArmorToDamage", at = @At("RETURN"), cancellable = true)
 	private void hush$addPiercingBack(DamageSource source, float amount, CallbackInfoReturnable<Float> cir) {
-		if (source instanceof YaoArmorPiercingDamageSource piercingSource && piercingSource.getPiercing() > 0.0F) {
-			cir.setReturnValue(cir.getReturnValue() + piercingSource.getPiercing());
+		if (source instanceof YaoArmorPiercingDamageSource piercingSource) {
+			float piercing = hush$effectivePiercing(piercingSource, amount);
+			if (piercing > 0.0F) {
+				cir.setReturnValue(cir.getReturnValue() + piercing);
+			}
 		}
+	}
+
+	/** 穿甲不能超过本次伤害，也不能是负值或非有限值，否则会把总伤害抬高。 */
+	private static float hush$effectivePiercing(YaoArmorPiercingDamageSource source, float amount) {
+		float piercing = source.getPiercing();
+		if (!Float.isFinite(piercing) || !Float.isFinite(amount)) {
+			return 0.0F;
+		}
+		return Math.min(Math.max(0.0F, piercing), Math.max(0.0F, amount));
 	}
 }

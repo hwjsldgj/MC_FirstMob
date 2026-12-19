@@ -5,6 +5,7 @@ import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.world.border.WorldBorder;
 
 /**
  * 传送落点搜索：在给定水平坐标上下扫一段高度，找一块放得下 3×3×4 体型的空地。
@@ -23,6 +24,7 @@ public final class TeleportSearch {
 	/** 在给定水平坐标上下扫 8 格，找 3×3×4 空地的落点；找不到返回 null。 */
 	public static Vec3d findLandingSpot(ServerWorld world, double x, double baseY, double z) {
 		BlockPos.Mutable pos = new BlockPos.Mutable();
+		WorldBorder border = world.getWorldBorder();
 		int startY = MathHelper.floor(baseY) + 8;
 		int endY = MathHelper.floor(baseY) - 8;
 		for (int y = startY; y >= endY; y--) {
@@ -31,11 +33,25 @@ public final class TeleportSearch {
 			if (!world.isChunkLoaded(chunkPos)) {
 				continue;
 			}
+			// 3×3 足迹必须全部在边界内，不能只检查中心
+			if (!border.contains(pos)
+					|| !isInsideBorder(border.getBoundWest(), border.getBoundNorth(),
+							border.getBoundEast(), border.getBoundSouth(), pos.getX(), pos.getZ())) {
+				continue;
+			}
 			if (isSpaceClear(world, pos)) {
 				return new Vec3d(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
 			}
 		}
 		return null;
+	}
+
+	/** 3×3 足迹是否完整落在边界内；包可见，供纯逻辑单测验证边界数学。 */
+	static boolean isInsideBorder(double minX, double minZ, double maxX, double maxZ, int x, int z) {
+		return x - SPACE_RADIUS >= minX
+				&& x + SPACE_RADIUS + 1 <= maxX
+				&& z - SPACE_RADIUS >= minZ
+				&& z + SPACE_RADIUS + 1 <= maxZ;
 	}
 
 	/** 3×3 脚下实心 + 3×3×4 全空气。 */

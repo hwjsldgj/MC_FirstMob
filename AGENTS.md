@@ -24,7 +24,7 @@ Minecraft **1.21.1 Fabric** 模组「肃静」（`hush`），新增生物「姚�
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 .\gradlew.bat build     # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test      # 纯逻辑单测 37 条 / 5 个类，不需要进入游戏（类名与条数见下方代码结构）
+.\gradlew.bat test      # 纯逻辑单测 39 条 / 6 个类，不需要进入游戏（类名与条数见下方代码结构）
 .\gradlew.bat runClient # 开发客户端，日志 run/logs/latest.log
 ```
 
@@ -41,7 +41,7 @@ src/main/java/com/example/hush
 │   ├── YaoYongshouEntity.java      # 普通寻路 + 吐口水 + 四阶段战斗 + 振动听觉 + 声波 + 反击（只做编排）
 │   ├── YaoYongshouSpitEntity.java  # 口水：伤害 / 穿甲 / 击退 / 同类免伤（自有类型 hush:yao_spit）
 │   ├── YaoArmorPiercingDamageSource.java  # 带穿甲值的伤害源
-│   ├── TeleportSearch.java         # 传送落点搜索（3×3×4 空地判定；只读方块）
+│   ├── TeleportSearch.java         # 传送落点搜索（3×3×4 空地 + 世界边界），有单测
 │   └── goal                        # 6 个 AI 目标，各自一个文件
 ├── hearing
 │   └── AngerLedger.java            # 愤怒 / 配对窗口 / 限频 / 衰减（纯逻辑，有单测）
@@ -65,9 +65,11 @@ src/test/java/com/example/hush
 │   ├── CombatProfileTest.java      # 阶段表、距离档与节奏常量的 JUnit 用例（10）
 │   ├── GazeWatchTest.java          # 注视判定的角度/距离边界用例（5）
 │   ├── SonicCycleTest.java         # 声波蓄力/间隔节拍（5）
-│   └── AttackBandTest.java         # 距离 → 攻击档查表（5）
-└── hearing
-    └── AngerLedgerTest.java        # 愤怒、配对窗口、限频、衰减的 JUnit 用例（12）
+│   └── AttackBandTest.java         # 距离 → 攻击档查表（6）
+├── hearing
+│   └── AngerLedgerTest.java        # 愤怒、配对窗口、限频、衰减的 JUnit 用例（12）
+└── entity
+    └── TeleportSearchTest.java     # 传送落点的 3×3 边界足迹（1）
 src/client/java/com/example/hush/client
 ├── HushClient.java                 # 客户端入口（只注册渲染器）
 ├── YaoYongshouModel.java           # 僵尸骨架 + 僵尸手臂动画
@@ -82,7 +84,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 3. 阶段 1 的远程手段只由愤怒档位决定：警觉吐口水，100 激怒只在 17~24 格放声波；6~16 格仍吐口水。
 4. 近战距离内不生成口水（所有阶段 ≤5 格）；声波蓄力开始后必须先打完这一发。
 5. 阶段 2+ 完全不听声音；阶段 2 超 32 格脱锁，阶段 3/4 永不脱锁。
-6. 阶段 4 的 17~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
+6. 阶段 4 的 >16~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
 7. 没有幼年、繁殖、骑乘与箱子：基类是 `PathAwareEntity`，`isBaby()` 恒 false，`interactMob` 返回 `PASS`。
 8. 音效事件必须用 `{"type": "event"}` 转发原版事件。
 9. 刷怪蛋模型不能写 `"parent": "item/generated"`。
@@ -97,6 +99,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 18. `Vibrations` 必须在服务端每 tick 推 `Vibrations.Ticker.tick`，并在 `updateEventHandler` 把 `EntityGameEventHandler` 交给回调。
 19. 部分穿甲只能用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`，**不要**拆成两次 `damage()`；原因见踩坑 2。
 20. 阶段 4 的额外增益由「跌破 30%」事件触发，冷却 1200 tick，可重复；不能每 tick 重刷。
+21. 空闲传送落点的 3×3 足迹必须完整位于 `WorldBorder` 内；越界跳过，近点/fallback 都无解时留在原位并在 100 tick 后重试。
 
 完整的判定条件、阈值与验收用例见 [docs/SPEC.md](docs/SPEC.md)。
 
@@ -194,7 +197,7 @@ git switch main; git pull
 
 - CI 工作流：`.github/workflows/build.yml`，PR 与 `main` push 都触发，JDK 21，两个 job：
   - `build`（必需检查）：JSON/语言键校验 → `./gradlew build`（含单测）→ 上传 `build/libs/hush-*.jar`（排除 `-sources.jar`）；失败时上传测试报告。
-  - `smoke`：无头 `runServer`，两个阶段。① 用 `ci/smoke-datapack` 在启动后 summon 实体并打印 `HUSH_SMOKE_*` 标记，断言 Mixin 与实体注册未在加载时报错；② 标记出现后跑 `ci/fake_player_smoke.py`：下载 Carpet（`ci/fetch_carpet.py`）用 `/player` 造真玩家，共 **19 项**断言（属性表、旧羊驼 NBT 忽略、注视静止与背对对照、注视遮挡、Boss 形态、阶段 2/3/4 护甲与体型、阶段 4 增益、开火日志、口水命中掉血、脱战回血）；报告写 `build/smoke-report.txt` 并作为 artifact 上传；驱动脚本自己发 `stop`，超时由 `ci/rcon_stop.py` 兜底；只改 `docs/**` 或 `*.md` 的 PR 自动跳过该 job。
+  - `smoke`：无头 `runServer`，两个阶段。① 用 `ci/smoke-datapack` 在启动后 summon 实体并打印 `HUSH_SMOKE_*` 标记，断言 Mixin 与实体注册未在加载时报错；② 标记出现后跑 `ci/fake_player_smoke.py`：下载固定 **Carpet 1.4.147**（`ci/fetch_carpet.py`，SHA-512 校验）用 `/player` 造真玩家，共 **19 项**断言（属性表、旧羊驼 NBT 忽略、注视静止与背对对照、注视遮挡、Boss 形态、阶段 2/3/4 护甲与体型、阶段 4 增益、开火日志、口水命中掉血、脱战回血）；报告写 `build/smoke-report.txt` 并作为 artifact 上传；驱动脚本自己发 `stop`，超时由 `ci/rcon_stop.py` 兜底；只改 `docs/**` 或 `*.md` 的 PR 自动跳过该 job。
 - 本地复现冒烟：`mkdir run/smoke/datapacks` → 复制 `ci/smoke-datapack` 进去 → `python ci\fetch_carpet.py`（拉 Carpet 到 `run/mods`） → `run/eula.txt` 写 `eula=true` → `server.properties` 设 `level-name=smoke`、`enable-rcon=true`、`rcon.port=25575`、`rcon.password=hush-smoke`、`level-type=minecraft\:flat` → `$env:HUSH_DEBUG='1'` → `.\gradlew.bat runServer`；看到 `HUSH_SMOKE_DONE` 后在 `ci` 目录跑 `python fake_player_smoke.py --report ..\build\smoke-report.txt --log ..\run\logs\latest.log`（它自己停服）；只想手动看时用 `python ci\rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>`。
 - PR 正文至少包含：改了什么、怎么验证的、没验证什么。
 
