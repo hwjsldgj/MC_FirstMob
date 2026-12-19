@@ -25,7 +25,7 @@ com.example.hush
 │   ├── YaoYongshouEntity    编排：状态、AI 装配、战斗流程
 │   ├── YaoYongshouSpitEntity 口水（自有实体类型 hush:yao_spit）
 │   ├── YaoArmorPiercingDamageSource 部分穿甲的伤害源
-│   ├── TeleportSearch       传送落点搜索（3×3×4 空地判定）
+│   ├── TeleportSearch       传送落点搜索（3×3×4 空地判定 + 世界边界足迹）
 │   └── goal/                6 个 AI 目标，各自一个文件
 ├── visual/
 │   ├── EntityParticles      粒子表现（只依赖 ServerWorld 与实体）
@@ -56,7 +56,7 @@ com.example.hush
 | 四 | Boss 血条抽成 `visual/BossBarView`（追踪/隐藏/刷新归它管） | 已完成 | `build` 通过；36 项单测；实体再减约 25 行 |
 | 五 | 换基类（`LlamaEntity` → `PathAwareEntity`） | 已完成 | 本地冒烟 19/19（属性表、旧羊驼 NBT）；旧存档长期往返仍建议手工验一次 |
 | 六 | 口水去掉 `LlamaSpitEntity` 继承，抄写原版弹道与渲染 | 未开始 | 需要游戏内验证弹道与命中，先注册自有类型（已完成） |
-| 七 | 战斗相关硬编码数值并入 `CombatProfile` | 已完成 | 单测 37 条；听觉/空闲/传送常数属于各自域，保留在实体 |
+| 七 | 战斗相关硬编码数值并入 `CombatProfile` | 已完成 | 单测 39 条；听觉/空闲/传送常数属于各自域，保留在实体 |
 
 ## 5. 不做的事
 
@@ -68,7 +68,7 @@ com.example.hush
 
 | 层 | 自动覆盖 | 覆盖不到 |
 | --- | --- | --- |
-| JUnit（37 条） | `CombatProfile` 10、`AngerLedger` 12、`GazeWatch` 5、`SonicCycle` 5、`AttackBand` 5 | 任何 Minecraft 类型 |
+| JUnit（39 条） | `CombatProfile` 10、`AngerLedger` 12、`GazeWatch` 5、`SonicCycle` 5、`AttackBand` 6、`TeleportSearch` 1 | 任何 Minecraft 类型；世界边界内外的真实传送 |
 | `smoke` 数据包 | 启动、Mixin 应用、实体注册、summon、口水实体 | 客户端 |
 | `smoke` 假玩家（19 项） | 属性表（血量/移速/跟随）、旧羊驼 NBT 忽略、注视冻结日志与背对对照、注视遮挡（墙后不算、拆墙恢复）、注视静止、Boss 形态、阶段 2/3/4 护甲与体型、阶段 4 增益、开火日志、口水命中生存玩家（掉血）、脱战回血 | 具体伤害/穿甲数值、血条/音效/粒子 |
 
