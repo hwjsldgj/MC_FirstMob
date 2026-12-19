@@ -124,7 +124,6 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	 */
 	public static final RegistryKey<DamageType> MELEE_DAMAGE_TYPE =
 			RegistryKey.of(RegistryKeys.DAMAGE_TYPE, Hush.id("yao_melee"));
-	/** 原版监守者开炮前蓄力 34 tick、两发间隔 160 tick，见 {@link SonicCycle}。 */
 	/** Boss 掉落经验：普通生物 1~3 点，boss 一次给 500 点。 */
 	private static final int BOSS_XP_REWARD = 500;
 	/** 空闲游走：始终保持与玩家至少 16 格；32 格内站定注视，>32 格靠近，>48 格传送，落点约 20 格。 */
@@ -421,26 +420,35 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	/** Boss 阶段常驻：阶段 2+ 抗性提升 I（直到不再是 Boss），阶段 3+ 再加力量 I。 */
 	private void updatePhaseBuffs() {
 		if (this.bossForm) {
-			this.ensureInfiniteEffect(StatusEffects.RESISTANCE);
-			this.resistanceBuff = true;
+			if (this.ensureInfiniteEffect(StatusEffects.RESISTANCE)) {
+				this.resistanceBuff = true;
+			}
 		} else if (this.resistanceBuff) {
 			this.removeStatusEffect(StatusEffects.RESISTANCE);
 			this.resistanceBuff = false;
 		}
 		if (this.phase >= 3) {
-			this.ensureInfiniteEffect(StatusEffects.STRENGTH);
-			this.strengthBuff = true;
+			if (this.ensureInfiniteEffect(StatusEffects.STRENGTH)) {
+				this.strengthBuff = true;
+			}
 		} else if (this.strengthBuff) {
 			this.removeStatusEffect(StatusEffects.STRENGTH);
 			this.strengthBuff = false;
 		}
 	}
 
-	private void ensureInfiniteEffect(RegistryEntry<StatusEffect> effect) {
-		if (this.getStatusEffect(effect) == null) {
+	/**
+	 * 确保目标效果是无限 I 级；返回是否由本机制持有。
+	 * 已存在的有限时长/更高增幅效果不覆盖，也不记为自有，避免退出 Boss 形态时误删外部效果。
+	 */
+	private boolean ensureInfiniteEffect(RegistryEntry<StatusEffect> effect) {
+		StatusEffectInstance current = this.getStatusEffect(effect);
+		if (current == null) {
 			this.addStatusEffect(new StatusEffectInstance(effect, StatusEffectInstance.INFINITE, 0,
 					false, false, true));
+			return true;
 		}
+		return current.getDuration() == StatusEffectInstance.INFINITE && current.getAmplifier() == 0;
 	}
 
 	/** 只移除本机制挂上的力量/抗性（退回普通形态时调用）。 */
@@ -681,7 +689,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	// 空闲游走：与玩家保持 16 格以上，>48 格传送到侧前方约 20 格
 	// ------------------------------------------------------------------
 
-	/** 空闲（无目标、未变身）时维持 ≥16 格站距：20 格内注视，>20 靠近，<16 后退，>36 传送。 */
+	/** 空闲（无目标、未变身）时维持 ≥16 格站距：20 格内注视，16~32 格站定，>32 格靠近，<16 格后退，>48 格传送。 */
 	private void updateIdleFollow(long now) {
 		if (this.bossForm || this.getTarget() != null) {
 			return;
@@ -938,7 +946,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		super.onDeath(source);
 		// 死亡动画期间就收起血条，别在屏幕上留一条空血条
 		if (!this.getWorld().isClient()) {
-		this.bossBar.clear();
+			this.bossBar.clear();
 		}
 	}
 
@@ -1464,6 +1472,11 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	/** 同类不互殴：任何目标选择器想把同类当目标都会被拦下。 */
 	@Override
 	public void setTarget(LivingEntity target) {
+		if (this.isRemoved() || !this.isAlive()) {
+			// 死亡后只允许清空目标，不能再被任何 Goal/伤害路径重新锁定
+			super.setTarget(target);
+			return;
+		}
 		if (target instanceof YaoYongshouEntity) {
 			return;
 		}
@@ -1477,17 +1490,18 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		long now = this.getWorld().getTime();
 		if (now >= this.nextSpitTick && !this.isSonicCharging() && this.squaredDistanceTo(target) <= spitRange * spitRange
 				&& this.getVisibilityCache().canSee(target)) {
-			this.shootAt(target, 1.0F);
-			// 记一次冷却，避免下一 tick 又补一口
-			this.nextSpitTick = now + CombatProfile.SPIT_COOLDOWN_TICKS;
+			// 只在真的发射后记冷却；5 格内只准近战，不能白占一次冷却
+			if (this.tryShootAt(target)) {
+				this.nextSpitTick = now + CombatProfile.SPIT_COOLDOWN_TICKS;
+			}
 		}
 	}
 
 	@Override
 	public boolean damage(DamageSource source, float amount) {
 		boolean damaged = super.damage(source, amount);
-		if (!damaged) {
-			return false;
+		if (!damaged || !this.isAlive()) {
+			return damaged;
 		}
 		debug("DAMAGE by {} rev={}/{}", source.getAttacker(), this.revengeMode, this.revengeShots);
 		// 被谁打就锁定谁（创造模式玩家也照样反击）；同类造成的伤害不还手
@@ -1539,21 +1553,27 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 
 	@Override
 	public void shootAt(LivingEntity target, float pullProgress) {
-		if (this.getWorld().isClient()) {
-			return;
+		this.tryShootAt(target);
+	}
+
+	/** 尝试发射口水；返回是否真的生成弹体。5 格内、客户端、死亡或声波接管时不发射。 */
+	private boolean tryShootAt(LivingEntity target) {
+		if (this.getWorld().isClient() || !this.isAlive() || target == null || !target.isAlive()) {
+			return false;
 		}
 		double distanceSquared = this.squaredDistanceTo(target);
 		// 近距离只准近战
 		if (distanceSquared <= this.meleeRangeSquared()) {
-			return;
+			return false;
 		}
 		// 阶段 1 的 17~24 格由声波接管，不吐口水；6~16 格照常吐
 		double sonicMin = CombatProfile.sonicMinRange(1);
 		if (!this.bossForm && this.sonicMode && distanceSquared >= sonicMin * sonicMin) {
-			return;
+			return false;
 		}
 		this.shootSpit(target, this.spitDamage(), this.spitPiercing(), this.spitKnockback());
 		this.countRevengeShot();
+		return true;
 	}
 
 	/** 发射一发口水：伤害、穿甲与击退由调用方按阶段给出。 */

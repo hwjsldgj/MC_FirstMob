@@ -10,14 +10,14 @@ public enum AttackBand {
 	MELEE,
 	/** 口水距离：阶段 1 为 6~24，其余 6~16。 */
 	SPIT,
-	/** 阶段 4 的 17~24 格：口水/声波 3:1。 */
+	/** 阶段 4 的随机档：>16~24 格。 */
 	RANDOM,
-	/** 声波段：17~32 / 17~48 / 25~64，边追边打。 */
+	/** 声波段：>16~32 / >16~48 / >24~64，边追边打。 */
 	SONIC,
 	/** 声波区间之外（阶段 4 >64 格）：只追不打。 */
 	CHASE_ONLY;
 
-	/** 距离（平方）落在哪一段；边界归更近的一档。 */
+	/** 距离（平方）落在哪一段；档位按连续距离覆盖，不留空隙。 */
 	public static AttackBand forDistance(int phase, double distanceSquared) {
 		if (distanceSquared <= square(CombatProfile.MELEE_RANGE)) {
 			return MELEE;

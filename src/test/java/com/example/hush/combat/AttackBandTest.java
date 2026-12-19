@@ -19,7 +19,7 @@ class AttackBandTest {
 	void spitBandEndsWhereSonicStarts() {
 		assertEquals(AttackBand.SPIT, AttackBand.forDistance(2, squares(6.0D)));
 		assertEquals(AttackBand.SPIT, AttackBand.forDistance(2, squares(CombatProfile.spitRange(2))));
-		assertEquals(AttackBand.SONIC, AttackBand.forDistance(2, squares(CombatProfile.sonicMinRange(2))));
+		assertEquals(AttackBand.SONIC, AttackBand.forDistance(2, squares(CombatProfile.spitRange(2) + 0.1D)));
 	}
 
 	@Test
@@ -31,10 +31,19 @@ class AttackBandTest {
 	}
 
 	@Test
-	void phaseFourRandomBandCoversSeventeenToTwentyFour() {
-		assertEquals(AttackBand.RANDOM, AttackBand.forDistance(4, squares(CombatProfile.RANDOM_BAND_MIN_RANGE)));
+	void phaseFourRandomBandCoversSixteenToTwentyFour() {
+		assertEquals(AttackBand.SPIT, AttackBand.forDistance(4, squares(CombatProfile.spitRange(4))));
+		assertEquals(AttackBand.RANDOM, AttackBand.forDistance(4, squares(CombatProfile.spitRange(4) + 0.1D)));
 		assertEquals(AttackBand.RANDOM, AttackBand.forDistance(4, squares(CombatProfile.RANDOM_BAND_MAX_RANGE)));
-		assertEquals(AttackBand.SONIC, AttackBand.forDistance(4, squares(CombatProfile.sonicMinRange(4))));
+		assertEquals(AttackBand.SONIC, AttackBand.forDistance(4, squares(CombatProfile.RANDOM_BAND_MAX_RANGE + 0.1D)));
+	}
+
+	@Test
+	void bandsHaveNoFractionalGaps() {
+		assertEquals(AttackBand.RANDOM, AttackBand.forDistance(4, squares(16.1D)));
+		assertEquals(AttackBand.SONIC, AttackBand.forDistance(4, squares(24.1D)));
+		assertEquals(AttackBand.SONIC, AttackBand.forDistance(3, squares(16.1D)));
+		assertEquals(AttackBand.SONIC, AttackBand.forDistance(2, squares(16.1D)));
 	}
 
 	@Test

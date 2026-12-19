@@ -63,10 +63,10 @@ class CombatProfileTest {
 	}
 
 	@Test
-	@DisplayName("距离分段：口水 24/16，声波 17~24 / 17~32 / 17~48 / 25~64")
+	@DisplayName("距离分段：口水 24/16，声波 17~24 / >16~32 / >16~48 / >24~64")
 	void rangeTable() {
 		assertTable(new double[] { 24, 16, 16, 16 }, CombatProfile::spitRange);
-		assertTable(new double[] { 17, 17, 17, 25 }, CombatProfile::sonicMinRange);
+		assertTable(new double[] { 17, 16, 16, 24 }, CombatProfile::sonicMinRange);
 		assertTable(new double[] { 24, 32, 48, 64 }, CombatProfile::sonicMaxRange);
 		assertTable(new double[] { 8, 16, 16, 32 }, CombatProfile::chaseStopRange);
 	}
@@ -81,11 +81,11 @@ class CombatProfileTest {
 	}
 
 	@Test
-	@DisplayName("阶段 4 随机档只在 17~24 格成立")
+	@DisplayName("阶段 4 随机档在 16~24 格成立，16 格整仍属口水")
 	void randomBand() {
-		assertTrue(CombatProfile.inRandomBand(4, 17.0D * 17.0D));
+		assertTrue(CombatProfile.inRandomBand(4, Math.pow(16.1D, 2)));
 		assertTrue(CombatProfile.inRandomBand(4, 24.0D * 24.0D));
-		assertFalse(CombatProfile.inRandomBand(4, Math.pow(16.9D, 2)));
+		assertFalse(CombatProfile.inRandomBand(4, 16.0D * 16.0D));
 		assertFalse(CombatProfile.inRandomBand(4, Math.pow(24.1D, 2)));
 		assertFalse(CombatProfile.inRandomBand(3, 20.0D * 20.0D), "只有阶段 4 有随机档");
 	}

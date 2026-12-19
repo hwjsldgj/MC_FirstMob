@@ -22,7 +22,7 @@ public final class CombatProfile {
 
 	/** 阶段 2 的下限，同时也是进入 Boss 形态的血量阈值（<80%）。 */
 	public static final float PHASE_2_HEALTH_RATIO = 0.8F;
-	/** 阶段 3 的下限：60% 起完全锁定。 */
+	/** 阶段 3 的下限：<60% 进入阶段 3；60% 本身仍是阶段 2。 */
 	public static final float PHASE_3_HEALTH_RATIO = 0.6F;
 	/** 阶段 4 的上限：≤30% 狂暴。 */
 	public static final float PHASE_4_HEALTH_RATIO = 0.3F;
@@ -36,11 +36,10 @@ public final class CombatProfile {
 	private static final double PHASE_2_GIVE_UP_RANGE = 32.0D;
 	/** 阶段 4 超过 64 格只追不打。 */
 	public static final double CHASE_ONLY_RANGE = 64.0D;
-	/** 阶段 4 的随机档：17~24 格。 */
 	/** 近战接管距离：所有阶段都是 5 格。 */
 	public static final double MELEE_RANGE = 5.0D;
-	/** 阶段 4 的随机档：17~24 格。 */
-	public static final double RANDOM_BAND_MIN_RANGE = 17.0D;
+	/** 阶段 4 的随机档：>16~24 格（16 格整仍属口水档）。 */
+	public static final double RANDOM_BAND_MIN_RANGE = 16.0D;
 	public static final double RANDOM_BAND_MAX_RANGE = 24.0D;
 	/** 随机档里 75% 吐口水 8 点、25% 放声波 12 点，都带击退。 */
 	public static final float RANDOM_SPIT_CHANCE = 0.75F;
@@ -58,8 +57,8 @@ public final class CombatProfile {
 	private static final double[] SONIC_DAMAGE = { 6.0D, 8.0D, 10.0D, 14.0D };
 	/** 口水最大距离：阶段 1 是 24，其余 16。 */
 	private static final double[] SPIT_RANGE = { 24.0D, 16.0D, 16.0D, 16.0D };
-	/** 声波内边界：阶段 4 从 25 格起，其余 17 格。 */
-	private static final double[] SONIC_MIN_RANGE = { 17.0D, 17.0D, 17.0D, 25.0D };
+	/** 声波内边界：阶段 2/3 从 >16 格起，阶段 4 从 >24 格起，阶段 1 仍为 17。 */
+	private static final double[] SONIC_MIN_RANGE = { 17.0D, 16.0D, 16.0D, 24.0D };
 	/** 声波外边界（含边追边打）：24 / 32 / 48 / 64。 */
 	private static final double[] SONIC_MAX_RANGE = { 24.0D, 32.0D, 48.0D, 64.0D };
 	/** 追到多远停下：8 / 16 / 16 / 32。 */
@@ -164,10 +163,10 @@ public final class CombatProfile {
 		return phase == 2 ? PHASE_2_GIVE_UP_RANGE : Double.MAX_VALUE;
 	}
 
-	/** 阶段 4 的 17~24 格随机档：只有阶段 4 且落在区间内才成立。 */
+	/** 阶段 4 的 16~24 格随机档：只有阶段 4 且严格大于 16 格才成立。 */
 	public static boolean inRandomBand(int phase, double distanceSquared) {
 		return phase == PHASE_COUNT
-				&& distanceSquared >= RANDOM_BAND_MIN_RANGE * RANDOM_BAND_MIN_RANGE
+				&& distanceSquared > RANDOM_BAND_MIN_RANGE * RANDOM_BAND_MIN_RANGE
 				&& distanceSquared <= RANDOM_BAND_MAX_RANGE * RANDOM_BAND_MAX_RANGE;
 	}
 

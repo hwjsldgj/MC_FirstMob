@@ -24,7 +24,7 @@ Minecraft **1.21.1 Fabric** 模组「肃静」（`hush`），新增生物「姚�
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 .\gradlew.bat build     # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test      # 纯逻辑单测 37 条 / 5 个类，不需要进入游戏（类名与条数见下方代码结构）
+.\gradlew.bat test      # 纯逻辑单测 38 条 / 5 个类，不需要进入游戏（类名与条数见下方代码结构）
 .\gradlew.bat runClient # 开发客户端，日志 run/logs/latest.log
 ```
 
@@ -65,7 +65,7 @@ src/test/java/com/example/hush
 │   ├── CombatProfileTest.java      # 阶段表、距离档与节奏常量的 JUnit 用例（10）
 │   ├── GazeWatchTest.java          # 注视判定的角度/距离边界用例（5）
 │   ├── SonicCycleTest.java         # 声波蓄力/间隔节拍（5）
-│   └── AttackBandTest.java         # 距离 → 攻击档查表（5）
+│   └── AttackBandTest.java         # 距离 → 攻击档查表（6）
 └── hearing
     └── AngerLedgerTest.java        # 愤怒、配对窗口、限频、衰减的 JUnit 用例（12）
 src/client/java/com/example/hush/client
@@ -82,7 +82,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 3. 阶段 1 的远程手段只由愤怒档位决定：警觉吐口水，100 激怒只在 17~24 格放声波；6~16 格仍吐口水。
 4. 近战距离内不生成口水（所有阶段 ≤5 格）；声波蓄力开始后必须先打完这一发。
 5. 阶段 2+ 完全不听声音；阶段 2 超 32 格脱锁，阶段 3/4 永不脱锁。
-6. 阶段 4 的 17~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
+6. 阶段 4 的 >16~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
 7. 没有幼年、繁殖、骑乘与箱子：基类是 `PathAwareEntity`，`isBaby()` 恒 false，`interactMob` 返回 `PASS`。
 8. 音效事件必须用 `{"type": "event"}` 转发原版事件。
 9. 刷怪蛋模型不能写 `"parent": "item/generated"`。
