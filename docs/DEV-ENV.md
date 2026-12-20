@@ -147,6 +147,7 @@ gh release create v0.1.0 --title "0.1.0" --notes-file build\release-notes.md
 | 自上一个 `v*` tag 起无提交 | 跳过 |
 | 改动全部是 `*.md` / `docs/` / `changelog.d/` | 跳过 |
 | HEAD 已有 tag，或当日 tag 已存在 | 跳过 |
-| 以上均满足 | 打带注释的 tag 并推送，不发 Release |
+| 以上均满足，构建成功 | 打带注释的 tag 并推送；同名 Release 附上 `./gradlew clean build` 产出的 jar |
+| 以上均满足，构建失败 | tag 照常推送；Release 正文注明构建失败、**不上传任何附件**（若重跑，旧附件一并删除），job 标红 |
 
-手动预演：`gh workflow run weekly-tag.yml -f dry_run=true`；查历史：`gh run list --workflow weekly-tag.yml`。tag 说明取自上一个 tag 至 HEAD 的 commit 标题（仓库还没有 tag 时从首个提交起算），若需要正式发布说明，用 `ci/changelog.py notes` 生成后再 `gh release create`。
+手动预演：`gh workflow run weekly-tag.yml -f dry_run=true`；发布已有 tag：`gh workflow run weekly-tag.yml -f tag=v0.1.0`；查历史：`gh run list --workflow weekly-tag.yml`。tag 说明取自上一个 tag 至 HEAD 的 commit 标题（仓库还没有 tag 时从首个提交起算）；Release 正文同样是这个范围，附件名形如 `hush-0.1.0-SNAPSHOT.jar`。
