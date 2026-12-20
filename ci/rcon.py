@@ -11,7 +11,7 @@ AUTH_TYPE = 3
 COMMAND_TYPE = 2
 RESPONSE_TYPE = 0
 AUTH_RESPONSE_TYPE = 2
-FRAGMENT_BODY_BYTES = 4096
+FRAGMENT_CHARS = 4096
 
 
 class Rcon:
@@ -53,20 +53,20 @@ class Rcon:
             raise OSError(f"rcon response id mismatch: expected {request_id}, got {response_id}")
         if response_type != RESPONSE_TYPE:
             raise OSError(f"rcon response type mismatch: expected {RESPONSE_TYPE}, got {response_type}")
-        return b"".join(chunks).decode("utf-8", "replace")
+        return "".join(chunks)
 
     def _packet(self, packet_type: int, body: str) -> bytes:
         payload = struct.pack("<ii", self._request_id, packet_type) + body.encode("utf-8") + b"\x00\x00"
         return struct.pack("<i", len(payload)) + payload
 
-    def _recv_packet_bodies(self) -> tuple[int, int, list[bytes]]:
+    def _recv_packet_bodies(self) -> tuple[int, int, str]:
         """读取一组同 id/type 的响应包。
 
-        Minecraft 把超过 4096 字节的正文切成连续的同 id 包（每包最大 4096 字节），
-        最后一个包用短包（含可能的空包）收尾；满包意味着后面还可能有同组分包。
-        先按字节拼接再解码，避免 UTF-8 多字节字符被切在两个包之间时损坏。
+        原版 RconClient 先按 Java String.length（UTF-16 字符）切成每段至多 4096 个字符，
+        再分别编码发送；分片边界因此天然在字符边界上。满 4096 字符意味着后面还有分片，
+        最后用短包（含可能的空包）收尾。不能按 UTF-8 字节数判断，中文分片会超过 4096 字节。
         """
-        chunks: list[bytes] = []
+        chunks: list[str] = []
         expected_id: int | None = None
         expected_type: int | None = None
         while True:
@@ -84,15 +84,14 @@ class Rcon:
                     f"expected id={expected_id} type={expected_type}, got id={response_id} type={response_type}"
                 )
             body = payload[8:-2]
-            if len(body) > FRAGMENT_BODY_BYTES:
-                raise OSError(f"rcon response fragment too large: {len(body)} bytes")
-            chunks.append(body)
-            if len(body) < FRAGMENT_BODY_BYTES:
-                return expected_id, expected_type, chunks
+            text = body.decode("utf-8", "replace")
+            chunks.append(text)
+            if len(text) < FRAGMENT_CHARS:
+                return expected_id, expected_type, "".join(chunks)
 
     def _recv(self) -> bytes:
         (length,) = struct.unpack("<i", self._recv_exact(4))
-        if length < 10 or length > FRAGMENT_BODY_BYTES + 12:
+        if length < 10 or length > FRAGMENT_CHARS * 4 + 12:
             raise OSError(f"invalid rcon packet length: {length}")
         return self._recv_exact(length)
 
