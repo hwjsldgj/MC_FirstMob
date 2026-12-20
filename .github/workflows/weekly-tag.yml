@@ -125,10 +125,13 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          notes="$RUNNER_TEMP/changelog-notes.md"
+          rm -f "$notes"
+          python3 ci/changelog.py notes --out "$notes" >/dev/null
           {
             echo "周更快照 $(TZ=Asia/Shanghai date +%F)"
             echo
-            git log --no-merges --pretty='- %s' "$RANGE"
+            if [ -s "$notes" ]; then cat "$notes"; else git log --no-merges --pretty='- %s' "$RANGE"; fi
           } > "$RUNNER_TEMP/tag-message.txt"
           git tag -a "$TAG" -F "$RUNNER_TEMP/tag-message.txt"
           if [ "${DRY_RUN:-false}" = "true" ]; then
@@ -170,6 +173,9 @@ jobs:
         run: |
           set -euo pipefail
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          version=$(sed -n 's/^version=//p' gradle.properties | head -n1)
+          release_args=()
+          if [[ "$version" == *-* ]]; then release_args=(--prerelease --latest=false); fi
 
           jar=""
           if [ "$BUILD" = "success" ]; then
@@ -183,6 +189,9 @@ jobs:
             fi
           fi
 
+          notes="$RUNNER_TEMP/changelog-notes.md"
+          rm -f "$notes"
+          python3 ci/changelog.py notes --out "$notes" >/dev/null
           {
             echo "周更快照 $(TZ=Asia/Shanghai date +%F)"
             echo
@@ -198,18 +207,18 @@ jobs:
             echo
             echo "### 提交"
             echo
-            git log --no-merges --pretty='- %s' "$RANGE"
+            if [ -s "$notes" ]; then cat "$notes"; else git log --no-merges --pretty='- %s' "$RANGE"; fi
           } > "$RUNNER_TEMP/release-notes.md"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${release_args[@]}"
             if [ "$BUILD" != "success" ]; then
               # 失败时清掉旧附件，保证 Release 上不残留可下载的 jar
               gh release view "$TAG" --json assets --jq '.assets[].name' \
                 | xargs -r -I{} gh release delete-asset "$TAG" {} -y
             fi
           else
-            gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${release_args[@]}"
           fi
 
           if [ -n "$jar" ]; then

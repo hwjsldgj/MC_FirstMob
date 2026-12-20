@@ -73,7 +73,7 @@ def collect() -> dict[str, list[str]]:
             elif not line.strip():
                 continue
             else:
-                in_item = False
+                raise ValueError(f"{path.name}: 正文只能使用 `- ` 条目或缩进续行：{line!r}")
         grouped[kind_of(path)].extend(body)
     return grouped
 
@@ -105,8 +105,12 @@ def cmd_new(args: argparse.Namespace) -> int:
     if not text:
         print("片段内容为空", file=sys.stderr)
         return 2
-    if not text.startswith("- "):
-        text = f"- {text}"
+    lines = text.splitlines()
+    if not lines[0].startswith("- "):
+        lines[0] = f"- {lines[0]}"
+    lines = [lines[0], *(line if line[:1] in (" ", "\t") or line.startswith("- ") else f"  {line}"
+                         for line in lines[1:])]
+    text = "\n".join(line.rstrip() for line in lines)
     stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
     target = FRAG_DIR / f"{stamp}-{args.kind}.md"
     index = 1
@@ -122,6 +126,9 @@ def cmd_notes(args: argparse.Namespace) -> int:
     body = render(collect())
     if not body:
         print("没有待合并的片段（changelog.d/ 为空）")
+        if args.out and Path(args.out).exists():
+            Path(args.out).unlink()
+            print(f"已删除旧输出 {args.out}")
         return 0
     if args.out:
         write(Path(args.out), body + "\n")

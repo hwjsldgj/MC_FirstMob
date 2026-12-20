@@ -11,42 +11,20 @@
 只用标准库，CI 的 ubuntu-latest 自带 python3。
 回包按行打印到 stdout，供 CI 断言或本地排查。
 """
-import socket
-import struct
 import sys
 import time
 
-AUTH_TYPE = 3
-COMMAND_TYPE = 2
-CONNECT_TIMEOUT_SECONDS = 5
+from rcon import Rcon
+
+CONNECT_TIMEOUT_SECONDS = 30.0
 RETRY_SECONDS = 30
-
-
-def packet(request_id: int, packet_type: int, body: str) -> bytes:
-    payload = struct.pack("<ii", request_id, packet_type) + body.encode("utf-8") + b"\x00\x00"
-    return struct.pack("<i", len(payload)) + payload
-
-
-def recv_exact(sock: socket.socket, size: int) -> bytes:
-    data = b""
-    while len(data) < size:
-        chunk = sock.recv(size - len(data))
-        if not chunk:
-            raise OSError("connection closed")
-        data += chunk
-    return data
-
-
-def recv_packet(sock: socket.socket) -> bytes:
-    (length,) = struct.unpack("<i", recv_exact(sock, 4))
-    return recv_exact(sock, length)
 
 
 def run(host: str, port: int, password: str, commands: list[str]) -> int:
     deadline = time.time() + RETRY_SECONDS
     while True:
         try:
-            sock = socket.create_connection((host, port), timeout=CONNECT_TIMEOUT_SECONDS)
+            client = Rcon(host, port, password, timeout=CONNECT_TIMEOUT_SECONDS)
             break
         except OSError as exc:
             if time.time() >= deadline:
@@ -54,18 +32,15 @@ def run(host: str, port: int, password: str, commands: list[str]) -> int:
                 return 1
             time.sleep(1)
 
-    with sock:
-        sock.sendall(packet(1, AUTH_TYPE, password))
-        response = recv_packet(sock)
-        (response_id,) = struct.unpack("<i", response[:4])
-        if response_id == -1:
-            print("rcon: authentication failed", file=sys.stderr)
+    with client:
+        try:
+            for command in commands:
+                body = client.command(command)
+                print(f"> {command}")
+                print(body)
+        except OSError as exc:
+            print(f"rcon: command failed: {exc}", file=sys.stderr)
             return 1
-        for index, command in enumerate(commands, start=2):
-            sock.sendall(packet(index, COMMAND_TYPE, command))
-            body = recv_packet(sock)[8:-2].decode("utf-8", "replace")
-            print(f"> {command}")
-            print(body)
     return 0
 
 

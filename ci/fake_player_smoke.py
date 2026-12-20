@@ -364,7 +364,11 @@ class Smoke:
         return "has the following" in out
 
     def scenario_out_of_combat(self) -> None:
-        self.wait_for("out-of-combat regeneration", lambda: self.has_effect("minecraft:regeneration"), timeout=60)
+        # 此时阶段 4 的限时再生 II 仍可能存在；先只清掉它，随后出现的再生 I、无限时长
+        # 只能由脱战回血机制添加，避免旧断言被阶段 4 增益假阳性满足。
+        self.command(f"effect clear {ENTITY} minecraft:regeneration")
+        self.wait_for("out-of-combat regeneration I (infinite, level 0)",
+                      lambda: self.effect_info("regeneration") == (0, -1), timeout=60)
 
     # ---------------------------------------------------------------- 报告
 

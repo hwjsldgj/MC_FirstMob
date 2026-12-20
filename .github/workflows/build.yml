@@ -121,7 +121,7 @@ jobs:
         run: |
           run=true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            changed=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null || true)
+            changed=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}...HEAD" 2>/dev/null || true)
             if [ -n "$changed" ] && ! echo "$changed" | grep -qvE '^(docs/|.*\.md$)'; then
               run=false
               echo "docs-only change, skip smoke"
@@ -171,8 +171,11 @@ jobs:
           timeout 300 ./gradlew runServer --console=plain --stacktrace $LOOM_ARGS
           STATUS=$?
           set -e
-          wait "$WATCHER" || true
+          WATCH_STATUS=0
+          wait "$WATCHER" || WATCH_STATUS=$?
           echo "server_exit=$STATUS"
+          echo "watcher_exit=$WATCH_STATUS"
+          if [ "$WATCH_STATUS" -ne 0 ]; then exit "$WATCH_STATUS"; fi
           exit "$STATUS"
 
       - name: Assert smoke markers
@@ -201,7 +204,7 @@ jobs:
           test -f "$REPORT" || fail "fake player report missing"
           ! grep -q '^- FAIL' "$REPORT" || fail "fake player assertions failed"
           pass=$(grep -c '^- PASS' "$REPORT" || true)
-          test "$pass" -ge 19 || fail "only $pass assertions passed (expected 19)"
+          test "$pass" -eq 23 || fail "only $pass assertions passed (expected 23)"
           echo "fake player assertions passed: $pass"
 
       - name: Upload server log
