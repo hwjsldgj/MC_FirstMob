@@ -318,6 +318,12 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.bossFormDormant = false;
 		this.noTargetTicks = 0;
 		this.curiousUntil = 0L;
+		// 变身必须结束阶段 1 的声波与反击，避免旧蓄力/还手计数跨形态残留。
+		this.stopSonicMode();
+		this.revengeMode = false;
+		this.revengeShots = 0;
+		this.revengeDeadline = 0L;
+		this.setAttacker(null);
 		this.setBaseAttribute(EntityAttributes.GENERIC_SCALE, CombatProfile.BOSS_SCALE);
 		this.phase = Math.max(2, this.combatPhaseFor(this.getHealth() / this.getMaxHealth()));
 		this.updateFormAttributes();
@@ -1076,7 +1082,11 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 
 	/** 音效先到、GameEvent 后到：把刚才那次音效补充的愤怒撤回，避免一次动作算两次。 */
 	private void undoSupplementIfAny(PlayerEntity player, long now) {
-		this.ledger.rollbackSupplement(player.getUuid(), now, SUPPLEMENT_PAIR_TICKS, ANGER_PER_LOUD_NOISE);
+		if (this.ledger.rollbackSupplement(player.getUuid(), now, SUPPLEMENT_PAIR_TICKS, ANGER_PER_LOUD_NOISE)) {
+			// 撤回音效补充造成的愤怒后，立即收回它顺带触发的目标/声波副作用；
+			// 随后官方 GameEvent 会按正确分类重新加愤怒并决定行为。
+			this.updateAngerBehavior(now);
+		}
 	}
 
 	/**
@@ -1175,6 +1185,11 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			this.lockTarget = null;
 			debug("HATE clear invalid lockTarget");
 		}
+		LivingEntity attacker = this.getAttacker();
+		if (attacker instanceof PlayerEntity player && !isValidPlayer(serverWorld, player)) {
+			this.setAttacker(null);
+			debug("HATE clear invalid attacker player={}", player.getName().getString());
+		}
 		if (this.sonicTarget != null && !isValidPlayer(serverWorld, this.sonicTarget)) {
 			this.stopSonicMode();
 		}
@@ -1196,6 +1211,10 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		if (playerUuid.equals(this.lockTarget)) {
 			this.lockTarget = null;
 			debug("HATE clear invalid lockTarget");
+		}
+		LivingEntity attacker = this.getAttacker();
+		if (attacker instanceof PlayerEntity player && playerUuid.equals(player.getUuid())) {
+			this.setAttacker(null);
 		}
 		if (playerUuid.equals(this.sonicTarget)) {
 			this.stopSonicMode();
@@ -1424,6 +1443,10 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		if (world.isClient()) {
 			return;
 		}
+		// 死亡动画期间不再推进任何战斗状态，更不能由尸体继续声波蓄力/开炮或重新锁定。
+		if (!this.isAlive()) {
+			return;
+		}
 		this.updateFormState();
 		this.updateBossBar();
 		long now = world.getTime();
@@ -1617,8 +1640,15 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	@Override
 	public void setTarget(LivingEntity target) {
 		if (this.isRemoved() || !this.isAlive()) {
-			// 死亡后只允许清空目标，不能再被任何 Goal/伤害路径重新锁定
-			super.setTarget(target);
+			// 死亡/移除后只允许清空目标，不能再被任何 Goal/伤害路径重新锁定。
+			if (target == null) {
+				super.setTarget(null);
+			}
+			return;
+		}
+		if (target != null && (!target.isAlive() || target.isRemoved())) {
+			// 目标已死亡/移除时只清空当前目标，绝不改投其他实体。
+			super.setTarget(null);
 			return;
 		}
 		if (target instanceof YaoYongshouEntity) {
