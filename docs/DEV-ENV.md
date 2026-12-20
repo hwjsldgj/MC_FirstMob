@@ -1,0 +1,96 @@
+# 开发环境与工具链
+
+本文件是 [AGENTS.md](../AGENTS.md) 环境与命令部分的细节展开：路径、镜像、两套游戏目录、冒烟复现、`gh` 与 CI 配置。日常只需记住 AGENTS 里的四条命令；换机器、排查下载/登录/CI 问题时看这里。
+
+## 1. 宿主与路径
+
+| 项目 | 值 |
+| --- | --- |
+| 工作区根 / cwd | `D:\pcl` / `D:\pcl\FirstMob`；相对路径按 cwd 解析，操作 PCL 根目录的其他文件时写绝对路径 |
+| JDK | `D:\pcl\jdk-21`（Microsoft OpenJDK 21.0.13.0.2 LTS），用 `JAVA_HOME` 指向它 |
+| Gradle 缓存 | `D:\pcl\gradle_cache`（`GRADLE_USER_HOME`） |
+| Gradle | 9.4.0（wrapper 指定；Loom 1.15.5 的 `-remap` 插件要求 9.x） |
+| 项目仓库 | `D:\pcl\FirstMob`（git）；`D:\pcl` 本身不是仓库，不要 `git init` |
+
+- 仓库不写 `org.gradle.java.home`：本机路径写进仓库会让他人机器与 CI 直接构建失败，本地与 CI 都靠 `JAVA_HOME` 选 JDK 21。
+- `run/`、`build/`、`.gradle/`、`*.log` 在 `.gitignore` 中；`run-client-test.log` 属本地日志，不要提交。
+- PCL 根目录的其余内容（`jdk-21/`、`gradle_cache/`、`.minecraft/`、`PCL/` 配置与日志、启动器 exe、`整合包/`、`schematic-manager/`）与本项目无关或只读，未经明确要求不要修改。
+
+## 2. 两套游戏目录（不要混用）
+
+| 用途 | 路径 | 说明 |
+| --- | --- | --- |
+| 开发客户端 | `FirstMob/run/` | `gradlew.bat runClient` 的独立游戏目录；存档 `run/saves/新的世界`，日志 `run/logs/latest.log` |
+| PCL 实例 | `D:\pcl\.minecraft\versions\1.21.1-Fabric 0.20.1_mod\` | 手工验证正式 jar 用；版本隔离，`mods/` 目前只有 `fabric-api-0.116.17+1.21.1.jar` |
+
+手工验证 jar：把 `build/libs/hush-0.1.0-SNAPSHOT.jar` 复制进**该实例**的 `mods/`，再用 PCL 启动这个实例。两套目录互不影响，不要把一边的存档或配置当成另一边。
+
+## 3. 网络与镜像
+
+- Maven 走阿里云镜像，Gradle 发行包走腾讯云，Loom 的库与版本清单走 BMCLAPI（`loom_libraries_base` / `loom_version_manifests`）。
+- `loom_resources_base` 单独走官方 `resources.download.minecraft.net`：BMCLAPI 的 assets 会卡在大体积语言文件（600~770 KB）上，`runClient` 停在 `:downloadAssets`；2026-11-21 实测官方 CDN 可直连并下完。CI runner 在海外，`LOOM_ARGS` 已整体改回官方源。
+- 下载失败先看 `gradle_cache` 是否已有缓存；不要擅自换全局代理或改镜像地址。
+
+## 4. 常用命令
+
+```powershell
+cd D:\pcl\FirstMob
+$env:JAVA_HOME='D:\pcl\jdk-21'
+$env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
+
+.\gradlew.bat build      # 编译 + 单测 + 资源校验；产物 build/libs/hush-0.1.0-SNAPSHOT.jar
+.\gradlew.bat test       # 只跑纯逻辑单测：49 条 / 7 个类，不需要进入游戏
+.\gradlew.bat runClient  # 开发客户端，日志 run/logs/latest.log
+git status --short
+git log --oneline -5
+```
+
+单测分布（总数 49）：`CombatProfile` 10、`AngerLedger` 16、`AttackBand` 6、`ClassroomPolicy` 6、`GazeWatch` 5、`SonicCycle` 5、`TeleportSearch` 1。
+
+## 5. 本地复现服务端冒烟
+
+```powershell
+cd D:\pcl\FirstMob
+# 1) 准备：python ci\fetch_carpet.py（固定版本 Carpet 1.4.147 放进 run/mods）
+# 2) run/eula.txt 写 eula=true；run/server.properties 设
+#    level-name=smoke、enable-rcon=true、rcon.port=25575、rcon.password=hush-smoke、
+#    level-type=minecraft\:flat（冒烟世界必须超平坦，否则注视用例无法触发）
+# 3) run/smoke/datapacks 下放好 ci/smoke-datapack，否则不会打印 HUSH_SMOKE_* 标记
+$env:HUSH_DEBUG='1'      # 打开 debug(...) 日志
+.\gradlew.bat runServer
+# 4) 看到 HUSH_SMOKE_DONE 后，在 ci 目录跑（脚本自己停服）：
+cd ci
+python fake_player_smoke.py --report ..\build\smoke-report.txt --log ..\run\logs\latest.log
+# 只想手动发指令时：
+python ci\rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
+```
+
+假玩家脚本共 23 项断言，CI 门槛为 `grep -c '^- PASS'` ≥19。
+
+## 6. GitHub CLI 环境
+
+- `gh` 在 `C:\Program Files\GitHub CLI\gh.exe`，不在 PATH，需写全路径。
+- 宿主进程环境缺 `APPDATA` / `LOCALAPPDATA` 时会误报未登录，先设：
+
+  ```powershell
+  $env:APPDATA='C:\Users\90579\AppData\Roaming'
+  $env:LOCALAPPDATA='C:\Users\90579\AppData\Local'
+  ```
+
+- 仓库 `hwjsldgj/MC_FirstMob`（public）。规则集用 `gh api repos/hwjsldgj/MC_FirstMob/rulesets` 查，关键现状（2026-12-20）：禁止删除 `main` 与强推；必须走 PR；0 个必需批准但必须解决全部 review 线程；无 bypass 角色（`--admin` 也绕不过）；必需检查 `build`；合并后自动删源分支；自动合并关闭。
+
+> **历史实测**：2026-11-19 规则集曾开启 `require_last_push_approval`，作者 `gh pr merge` 被拒（`the base branch policy prohibits the merge`）；关闭该选项后恢复 `CLEAN`。若重新开启，需要第二个账号批准或先改规则集。
+
+## 7. CI 工作流
+
+`.github/workflows/build.yml`，PR 与 `main` push 触发，JDK 21，两个 job：
+
+- `build`（必需检查）：JSON/语言键校验 → `./gradlew build`（含单测）→ 上传 `hush-*.jar`（排除 `-sources.jar`）；失败时上传测试报告。
+- `smoke`：无头 `runServer` 两阶段 —— ① 用 `ci/smoke-datapack` 验证启动、Mixin、实体注册、summon；② 假玩家脚本（Carpet 1.4.147，SHA-512 校验）跑 23 项断言，门槛 ≥19 项通过，最后 RCON 停服。纯文档 PR 自动跳过。
+- action 按 commit SHA 固定，`runs-on: ubuntu-24.04`，由 dependabot 每周升级。
+
+## 8. 权限与隐私
+
+- 权限取决于会话开始时的快照（Full Access 下命令直接执行）；若被拒，按提示对**同一条命令**提升权限重试一次并在理由里说明，不要改 ACL 绕过。
+- 只读检查优先，不要长期用全权限跑无关命令。
+- 不要把 `.minecraft/launcher_profiles.json`、`PCL/config.v1.yml`、账号令牌或完整启动器日志贴进对话、提交或文档。
