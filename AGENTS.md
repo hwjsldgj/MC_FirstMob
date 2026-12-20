@@ -1,25 +1,25 @@
 # 工程约定（AGENTS.md）
 
-> 「肃静」（`hush`）是 Minecraft **1.21.1 Fabric** 模组，代码根 `D:\pcl\FirstMob`；核对于 2026-12-20，对应 `0.1.0-SNAPSHOT`（未发布）。本页只做入口与速查，细节一律去 §2 指向的文档，不在此存副本。
+「肃静」（`hush`）是 Minecraft **1.21.1 Fabric** 模组，代码根 `D:\pcl\FirstMob`。
 
 ## 1. 协作铁律
 
-- **输出简练**：先给结论和「改了哪里、怎么验证的」，不复述过程、不堆背景。
+- **输出简练**：先给结论和「改了哪里、怎么验证的」，不复述过程。
 - **不清楚就停下来问**：需求、数值、触发条件、边界值、验收口径有歧义时立即提问；不猜、不自行补全、不用「合理默认」代替确认。
-- **不擅自扩大范围**：只改本次任务需要的文件；发现无关问题先报告，不顺手重构。
+- **不擅自扩大范围**：只改本次任务需要的文件；无关问题先报告，不顺手重构。
 - **启动游戏前说明**：跑 `runClient` 前一句话说明是否需要协助，目的 **≤15 字**。
 
 提交前四项自检（缺一项不提交）：`build` 过且单测未减少（当前 49）· `git status` 只含本次文件 · `CHANGELOG` 的「未发布」已补 · PR 正文写了「没验证什么」。
 
 ## 2. 事实来源
 
-- ★ **动手前必读**：行为、数值、验收 → [SPEC](docs/SPEC.md)；红线、原因、踩坑 → [PITFALLS](docs/PITFALLS.md)；环境、命令、镜像、CI → [DEV-ENV](docs/DEV-ENV.md)。
-- **按需**：ID 与接口 → [API](docs/API.md)；包职责与依赖 → [ARCHITECTURE](docs/ARCHITECTURE.md)；原版依赖 → [COUPLING](docs/COUPLING.md)；破坏性变更 → [BREAKING](docs/BREAKING.md)；玩家玩法与已知限制 → [README](README.md)；**改什么同步哪几份** → [docs/README §维护规则](docs/README.md#维护规则)。
+- **动手前必读**：行为、数值、验收 → [SPEC](docs/SPEC.md)；红线、原因、踩坑 → [PITFALLS](docs/PITFALLS.md)；环境、命令、镜像、CI → [DEV-ENV](docs/DEV-ENV.md)。
+- **按需**：ID 与接口 → [API](docs/API.md)；包职责与依赖 → [ARCHITECTURE](docs/ARCHITECTURE.md)；原版依赖 → [COUPLING](docs/COUPLING.md)；破坏性变更 → [BREAKING](docs/BREAKING.md)；玩家玩法与已知限制 → [README](README.md)；改什么同步哪几份 → [docs/README §维护规则](docs/README.md#维护规则)。
 
 ## 3. 项目速览
 
-- 生物「姚永寿」（`hush:yao_yongshou`）+ 刷怪蛋；基类 `PathAwareEntity`（**不继承羊驼**）、普通寻路 + `RangedAttackMob` 吐口水；僵尸外形，刷怪蛋是单面平面模型。产物 `build/libs/hush-0.1.0-SNAPSHOT.jar`，版本取 `gradle.properties` 的 `version`。
-- 四阶段按**当前血量**取档（80/60/30 三条线）；档位、护甲、增益与计时以 [SPEC §6 数值总表](docs/SPEC.md#6-数值总表) 为准；击杀固定 500 点经验。
+- 生物「姚永寿」（`hush:yao_yongshou`）+ 刷怪蛋；基类 `PathAwareEntity`（**不继承羊驼**）、普通寻路 + `RangedAttackMob` 吐口水；僵尸外形，刷怪蛋是单面平面模型。产物 `build/libs/hush-0.1.0-SNAPSHOT.jar`，版本取 `gradle.properties` 的 `version`（未发布）。
+- 四阶段按**当前血量**取档（80/60/30 三条线）；档位、护甲、增益与计时见 [SPEC §6 数值总表](docs/SPEC.md#6-数值总表)；击杀固定 500 点经验。
 - 依赖 MC `1.21.1` / Loader `0.20.1` / Fabric API `0.116.17+1.21.1`；元数据 `>=1.21.1 <1.21.2`，未验证版本在加载期被拒。许可：保留全部权利。
 
 ## 4. 常用命令
@@ -31,13 +31,14 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 .\gradlew.bat build                                    # 编译 + 单测 + 资源校验
 .\gradlew.bat test                                     # 纯逻辑单测 49 条，不进游戏
-.\gradlew.bat test --tests "com.example.hush.combat.*" # 只跑某个包，迭代用这个
+.\gradlew.bat test --tests "com.example.hush.combat.*" # 只跑某个包
 .\gradlew.bat clean build                              # 结果可疑时先 clean
 .\gradlew.bat runClient                                # 日志 run/logs/latest.log
 ```
 
-- **首次构建要下载 Loom 与依赖，可能数分钟**：日志出现 `Downloading` 就是还活着，别中断。
-- 冒烟与 CI 复现见 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟)，单测分布见 [DEV-ENV §4](docs/DEV-ENV.md#4-常用命令)；手工验 jar 复制到 `D:\pcl\.minecraft\versions\1.21.1-Fabric 0.20.1_mod\mods\`，与 `run/` 是两套目录，不要混用。
+- 首次构建下载依赖需要数分钟；出现 `Downloading` 时不要中断。
+- 冒烟与 CI 复现见 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟)，单测分布见 [DEV-ENV §4](docs/DEV-ENV.md#4-常用命令)。
+- 手工验 jar：复制到 `D:\pcl\.minecraft\versions\1.21.1-Fabric 0.20.1_mod\mods\`，与 `run/` 是两套目录，不要混用。
 
 ## 5. 代码结构
 
@@ -54,8 +55,6 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 6. 硬约束速查
 
-括号内为 [PITFALLS](docs/PITFALLS.md) 条目 ID：`P1` 索敌 · `P2` 伤害 · `P3` 属性 · `P4` 听觉 · `P5` 注视 · `P6` 资源 · `P7` 教室。
-
 1. `targetSelector` 始终为空，反击只由 `damage()` 计数；不加回 `RevengeGoal`/`SpitRevengeGoal`，不继承 `LlamaEntity`。（P1-01）
 2. 同类永不被 `setTarget` 接受，口水不伤同类；目标已死时 `setTarget` 只许清空。（P1-02、P1-07）
 3. 阶段 2+ 只从挑衅者中索敌，不得回退 `nearestPlayer()`；阶段 2 超 32 格脱锁，阶段 3/4 永不因距离脱锁。（P1-05）
@@ -68,7 +67,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 10. 注视遮挡每 5 tick 用 `RaycastContext.ShapeType.COLLIDER` 采样；冒烟世界必须 `level-type=minecraft:flat`。（P5-01、P5-02）
 11. 教室每村只掷一次概率，确认进入 `children` 后才 `markBuilt`，每村最多一间。（P7-01、P7-02）
 12. 版本区间 `>=1.21.1 <1.21.2`，Mixin `required: true`、描述符用字符串；升级前先看 [COUPLING](docs/COUPLING.md)。（P6-06）
-13. 代码规范：Tab 缩进；阈值/时长先定在类顶部常量；日志走 `debug(...)`（`HUSH_DEBUG=1` 或 `-Phush.debug=true`），不用 `LOGGER.info`；Mixin 回调用 `hush$` 前缀；资源 ID 一律 `Hush.id(...)`。**仓库暂无 linter/格式化任务，靠 review 把关。**
+13. 代码规范：Tab 缩进；阈值/时长先定在类顶部常量；日志走 `debug(...)`（`HUSH_DEBUG=1` 或 `-Phush.debug=true`），不用 `LOGGER.info`；Mixin 回调用 `hush$` 前缀；资源 ID 一律 `Hush.id(...)`。无 linter/格式化任务，手工保证。
 
 ## 7. 验证流程
 
@@ -76,13 +75,13 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 2. `.\gradlew.bat runClient`：进世界不抛 `InvalidMixinException`；测试前先 `/kill @e[type=hush:yao_yongshou]` 再 `/summon hush:yao_yongshou ~ ~ ~`。
 3. 手工回归：按 [SPEC §10](docs/SPEC.md#10-验收用例) 逐项做，改到哪条验哪条；改教室加 [§10.1](docs/SPEC.md#101-村庄教室验收)。
 4. 服务端冒烟：按 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟) 跑 23 项断言（CI 门槛 ≥19）。
-5. **自动化验证不到**（PR 里必须写明）：具体伤害/穿甲数值、真实近战 11 点、血条/音效/粒子、原版贴图与音效是否改名、离线重连与真实断线——原版资源改名表现为粉黑格或无声，CI 查不出。
+5. **自动化验证不到**（PR 里必须写明）：具体伤害/穿甲数值、真实近战 11 点、血条/音效/粒子、原版贴图与音效是否改名、离线重连与真实断线。
 
 `BUILD FAILED`、`InvalidMixinException`、CI 变红：先看 [DEV-ENV §9 常见失败与排查](docs/DEV-ENV.md#9-常见失败与排查)。
 
 ## 8. Git/PR 约定
 
-- 仓库 `hwjsldgj/MC_FirstMob`（public）；`main` 受 ruleset 保护：必须走 PR、`build` 绿才能合、禁止强推与删除、合并后自动删源分支。
+- 仓库 `hwjsldgj/MC_FirstMob`；`main` 受 ruleset 保护：必须走 PR、`build` 绿才能合、禁止强推与删除、合并后自动删源分支。
 - 大改动一律开分支，提交前缀用 `feat:` / `fix:` / `chore:` / `docs:` / `ci:`；一次提交只做一件事，文档单独用 `docs:`。
 
   ```powershell
@@ -95,5 +94,5 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 9. 文档维护
 
-- 改行为的顺序固定：先改 [SPEC](docs/SPEC.md)，再改代码，最后补 `CHANGELOG.md`；改 ID/资源键同步 [API](docs/API.md)，改用户可见功能同步 [README](README.md)。
-- 新增或推翻一条硬约束：先写进 [PITFALLS](docs/PITFALLS.md) 并给它编号，再在 §6 补一行。完整映射表只有一份，在 [docs/README §维护规则](docs/README.md#维护规则)。
+- 改行为：先改 [SPEC](docs/SPEC.md)，再改代码，最后补 `CHANGELOG.md`；改 ID/资源键同步 [API](docs/API.md)，改用户可见功能同步 [README](README.md)。
+- 新增或推翻硬约束：先写进 [PITFALLS](docs/PITFALLS.md) 并编号，再在 §6 补一行；映射表见 [docs/README §维护规则](docs/README.md#维护规则)。
