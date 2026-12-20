@@ -22,7 +22,7 @@
 - **P2-02** 近战距离内不生成口水（所有阶段 ≤5 格）；声波蓄力开始后必须先打完这一发，不能被新一轮决策打断。
 - **P2-03** 阶段 4 的 >16~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
 - **P2-04** 和平难度不清零伤害：`PlayerEntity.damage` 会把 `isScaledWithDifficulty()` 的伤害清零，所以口水和近战都用自定义伤害类型（`yao_spit` / `yao_melee`），`"scaling": "never"`；声波继续用 `minecraft:sonic_boom`。
-- **P2-05** 部分穿甲不能拆两次伤害：同一 tick 第二次 `damage()` 会走无敌帧被吞。用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`，在 `applyArmorToDamage` 里先减穿甲值、`RETURN` 时再加回。
+- **P2-05** 部分穿甲不能拆两次伤害：同一 tick 第二次 `damage()` 会走无敌帧被吞。用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`，在 `applyArmorToDamage` 里先减穿甲值、`RETURN` 时再加回。HEAD 的 `@ModifyVariable` 会把方法参数 `amount` 改成扣除后的值，RETURN 必须用 HEAD 记录在伤害源上的**原始入场伤害**来封顶穿甲再加回；拿已变小的 `amount` 封顶会把穿甲截短（冲刺 18 点中 10 穿甲实测只掉 16 点，修后无甲 18、全套下界合金 12.112）。
 - **P2-06** 穿甲值按本次伤害封顶；负值或非有限值要有兜底，避免变成加血。
 - **P2-07** 击退方向：`LivingEntity.takeKnockback(strength, x, z)` 内部会取反，要传「从目标指向攻击者」的向量。
 - **P2-08** 致命伤后不再锁定或吐口水：`damage()` 在 `super.damage()` 之后检查 `isAlive()`，已死就只做清理。
@@ -78,3 +78,16 @@
 - **P7-03** 不要覆盖 `houses.json` 之类的原版池文件，也不要在 `json` 里追加教室元素；注入失败要自然落回普通候选。
 - **P7-04** 模板保持小体积：当前用 `plains_small_house_1`（7×7×7），两个 Jigsaw 连接块的 pool 都是 `minecraft:empty`，室内 `(3.5, 1.0, 3.5)` 放姚永寿。不要改回 `plains_library_1`（实测 74 个村庄只有 21 间成功落下）。
 - **P7-05** 教室 NBT 必须保留 `id`、`CustomName`、`PersistenceRequired`；不要写 `UUID`，不要用刷怪笼。用户替换 `data/hush/structure/classroom.nbt` 即可换内容，不要改代码里的模板 ID。
+
+## 8. 无伤声波、入场清场与冲刺
+
+- **P8-01** 无伤声波的 60 秒计时按当前目标独立计；只有姚永寿对当前目标玩家经 `damage()` 返回 `true` 的实际伤害才重置（近战、口水、声波、冲刺接触四个出口都要通知 `onDealtDamageToPlayer`）。创造/免疫/无敌帧内未掉血不重置也不计数。目标死亡、离线、旁观、切换维度或不再是当前目标必须清零计时与命中次数；这些状态不写 NBT。验收 N1/N2/N5。
+- **P8-02** 无伤声波沿用现有 `SonicCycle` 与 `fireSonicBoom`（按阶段 6/8/10/14、`minecraft:sonic_boom`、原击退/音效/粒子），全部阶段生效、无视距离档只放声波、原地站定；只有声波实际命中才计数，满 2 次退出。冲刺期间必须暂停 `advance()` 且不得进入；无伤声波状态不算追击、不累计冲刺停滞窗口；冲刺触发时 `reset()` 两个声波节拍使蓄力不发射。验收 N3/N4/N6。
+- **P8-03** 入场清场只在 `enterBossForm()`（5×5×5）与 Boss 形态内阶段首次进入 4（7×7×7）时触发；阶段 1 愤怒 100 不清。两种清场各有独立 `900 tick` 冷却，只由对应清场触发时重置；不要与阶段 4 增益的 `1200 tick` 冷却混用。低血量直接进入 Boss 时先 5³ 后 7³、各自判冷却；回血离开阶段 4 后再进入只要冷却已过可再清。验收 C1–C4。
+- **P8-04** 清场中心相对支撑块 `S`（碰撞箱底面正下方的方块）：5³ 中心 `S+(0,3,0)`、dy=1..5、dx/dz=±2；7³ 中心 `S+(0,4,0)`、dy=1..7、dx/dz=±3；都不含支撑块本身。不要写成以实体坐标 `BlockPos.ofFloored(x,y,z)` 为基准（会整体偏一格）。验收 C1–C3。
+- **P8-05** 清场只把硬度 ≥0、非空气、不含流体的方块写为空气；不可破坏方块（硬度 <0）、水/岩浆/含水方块保留，实体不受影响，容器内容物也不得掉落。带方块实体的方块必须先用 `world.removeBlockEntity(pos)` 丢弃方块实体本身，再 `setBlockState(..., Block.NOTIFY_ALL | Block.SKIP_DROPS)`：只写 `SKIP_DROPS` 时箱子等原版 `onStateReplaced` 仍会散落内容物（实测掉出钻石）。验收 C5。
+- **P8-06** 冲刺触发只认“当前目标是在线存活非旁观玩家且在主动追击”：非 Boss 距离 >5 格，Boss 距离 >追停距离；无伤声波站定不算追击。`DashState` 用 200 tick 滑动窗口比较当前与 200 tick 前的水平位置，位移 `<0.1` 格才触发；任一 tick 不追击就清空窗口，冲刺结束也重置窗口。验收 D1。
+- **P8-07** 冲刺增益：速度 V = `DASH_SPEED_AMPLIFIER = 4`、抗性提升 IV = `DASH_RESISTANCE_AMPLIFIER = 3`，均无限时长到冲刺结束；结束立即移除冲刺抗性并恢复 Boss 常驻抗性 I / 正常速度等级。读档不能残留冲刺增益；这些状态不写 NBT。验收 D2/D5。
+- **P8-08** 冲刺必须禁用一切攻击：`CloseMeleeGoal`/`LockAwareProjectileAttackGoal`/`IdleWanderGoal` 不启动不继续，`tryAttack`/`tryShootAt`/`fireSonicBoom`/`setTarget` 补枪与常规战斗决策全部让路，开始时打断蓄力且不发射。接触伤害是冲刺自身效果，不受“禁攻”影响。验收 D2/D3。
+- **P8-09** 冲刺接触判定用本 tick 实际移动扫掠碰撞箱（外扩 0.05）对所有存活非旁观玩家；每人每次相交单次 `player.damage(new YaoArmorPiercingDamageSource(yao_dash, this, this, 10), 18)`，由 Mixin 拆 10 穿甲/8 常规，不能拆两次 `damage()`；不设冲刺专属冷却，靠原版无敌帧。只有 `damage()` 返回 true 才重置无伤声波计时；目标接触必须结束冲刺。验收 D3/D4。
+- **P8-10** 冲刺移动用 `travel()` 覆盖：固定 0.6 格/tick、子步追踪当前目标、向下贴地吸附 0.75 格/tick、`move(SELF, …)` 走原版台阶（step_height=1）与碰撞；清障只在正常移动被挡时对“碰撞箱沿前进方向扫掠盒”相交的碰撞形状生效，只清可破坏非流体方块并 `SKIP_DROPS`。不得清脚下/支撑地面、可走的 1 格台阶或坡面，不得清基岩/屏障/流体或穿墙；被不可破坏方块挡住就等 600 tick 超时。验收 D2/D6–D8。

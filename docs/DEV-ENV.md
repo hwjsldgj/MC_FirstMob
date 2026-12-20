@@ -39,13 +39,13 @@ $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 .\gradlew.bat build      # 编译 + 单测 + 资源校验；产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test       # 只跑纯逻辑单测：49 条 / 7 个类，不需要进入游戏
+.\gradlew.bat test       # 只跑纯逻辑单测：74 条 / 11 个类，不需要进入游戏
 .\gradlew.bat runClient  # 开发客户端，日志 run/logs/latest.log
 git status --short
 git log --oneline -5
 ```
 
-单测分布（总数 49）：`CombatProfile` 10、`AngerLedger` 16、`AttackBand` 6、`ClassroomPolicy` 6、`GazeWatch` 5、`SonicCycle` 5、`TeleportSearch` 1。
+单测分布（总数 74）：`CombatProfile` 10、`AngerLedger` 16、`AttackBand` 6、`ClassroomPolicy` 6、`GazeWatch` 5、`SonicCycle` 5、`TeleportSearch` 1、`SonicBarrage` 10、`DashState` 8、`ClearArea` 4、`ClearCooldown` 3。
 
 ## 5. 本地复现服务端冒烟
 

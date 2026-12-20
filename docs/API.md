@@ -45,6 +45,7 @@
 | --- | --- | --- | --- |
 | `hush:yao_spit` | `YaoYongshouSpitEntity.DAMAGE_TYPE` | `data/hush/damage_type/yao_spit.json` | 口水；`scaling: never` |
 | `hush:yao_melee` | `YaoYongshouEntity.MELEE_DAMAGE_TYPE` | `data/hush/damage_type/yao_melee.json` | 近战；`scaling: never` |
+| `hush:yao_dash` | `YaoYongshouEntity.DASH_DAMAGE_TYPE` | `data/hush/damage_type/yao_dash.json` | 冲刺接触伤害；`scaling: never`，死亡信息键 `death.attack.yao_dash` |
 
 部分穿甲不再新增伤害类型：由 `YaoArmorPiercingDamageSource` 携带穿甲值，经 `LivingEntityArmorMixin` 在护甲结算前后拆开处理。
 
@@ -80,16 +81,19 @@ public class Hush implements ModInitializer {
 
 | 方法 | 契约 |
 | --- | --- |
-| `tick()` | 服务端推进振动；每 tick 计算阶段、护甲、增益、Boss 血条；账本只清确认已死亡玩家，离线/旁观玩家的愤怒（冻结衰减）与挑衅者资格保留；指向离线/旁观/死亡玩家的目标、反击/攻击者、声波目标、`lockTarget`、Boss 声波节拍与寻路仍清掉，返回后按保留状态重新锁定；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat` |
-| `setTarget` | 拒绝同类；锁定新目标瞬间在射程内补一发口水 |
-| `damage` | 结算成功后刷新脱战计时并把玩家攻击者登记为挑衅者；阶段 1 接管反击，阶段 3/4 记忆攻击者，阶段 2 只登记资格后按最近挑衅者选目标 |
-| `shootAt` | `RangedAttackMob` 实现，`ProjectileAttackGoal` 调用；客户端/5 格内不发射；阶段 1 的 17~24 格由声波接管 |
-| `tryAttack` | 用 `hush:yao_melee` + 阶段穿甲结算；总伤害读取最终 `GENERIC_ATTACK_DAMAGE`（基础 8/10 + 常驻力量 I 3 → 阶段 3/4 实际 11/13）；挥击动画与尘柱按挥击触发；命中后向上顶 0.4 |
+| `tick()` | 服务端推进振动；每 tick 计算阶段、护甲、增益、Boss 血条；账本只清确认已死亡玩家，离线/旁观玩家的愤怒（冻结衰减）与挑衅者资格保留；指向离线/旁观/死亡玩家的目标、反击/攻击者、声波目标、`lockTarget`、Boss 声波节拍与寻路仍清掉，返回后按保留状态重新锁定；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat`；额外编排无伤声波计时、冲刺状态/移动/接触与结束、入场清场冷却（见 SPEC §3.5、§5.6、§5.7） |
+| `travel(Vec3d)` | 冲刺期间走自定义 `travelDash()`（固定 0.6 格/tick 追踪目标、贴地吸附、清障、接触扫掠），否则 `super.travel` |
+| `setTarget` | 拒绝同类；锁定新目标瞬间在射程内补一发口水（冲刺/无伤声波状态不补枪） |
+| `damage` | 结算成功后刷新脱战计时并把玩家攻击者登记为挑衅者；阶段 1 接管反击，阶段 3/4 记忆攻击者，阶段 2 只登记资格后按最近挑衅者选目标；冲刺中受击不直接结束冲刺（若既有规则换目标则按目标失效结束） |
+| `shootAt` | `RangedAttackMob` 实现，`ProjectileAttackGoal` 调用；客户端/5 格内不发射；阶段 1 的 17~24 格由声波接管；冲刺或无伤声波期间不发射 |
+| `tryAttack` | 用 `hush:yao_melee` + 阶段穿甲结算；总伤害读取最终 `GENERIC_ATTACK_DAMAGE`（基础 8/10 + 常驻力量 I 3 → 阶段 3/4 实际 11/13）；挥击动画与尘柱按挥击触发；命中后向上顶 0.4；冲刺或无伤声波期间直接返回 false；命中玩家后通知无伤声波状态机重置 60 秒计时 |
 | `interactMob` | 拒绝喂食/驯服/上鞍等交互（返回 `PASS`）；不继承羊驼，因此没有幼年、繁殖、骑乘与箱子，旧存档里的 `Tame`/`Variant` 等标签会被忽略 |
 | `getXpToDrop` | 500 |
 | `getAttackAnimationProgress(float)` | 0 = 待机，0~1 = 挥击进度，按渲染端 age 插值 |
 | `writeCustomDataToNbt` / `readCustomDataFromNbt` | 只存 `BossForm`、`BossFormDormant`；阶段按血量重算 |
 | `forgetPlayerOnDeath(UUID)` | 公开的死亡事件入口：`retainPlayers` 移除该 UUID 的 anger/provokers/全部记忆，清 `lockTarget`/`sonicTarget`/当前目标/反击/攻击者/声波节拍/寻路；由 `Hush` 的 `AFTER_DEATH` 监听调用，不写 NBT |
+| `isDashing()` / `isSonicBarrageActive()` | 只读查询：当前是否处于冲刺 / 无伤声波攻击状态；Goal 与战斗入口据此让路；均为服务端内存态 |
+| `onDealtDamageToPlayer(PlayerEntity, boolean sonic)` | 包内入口：近战/口水/声波/冲刺接触实际造成伤害后调用；重置/计数 `SonicBarrage`，`sonic=true` 仅用于声波命中计数 |
 
 #### 阶段与战斗（私有）
 
@@ -103,6 +107,10 @@ public class Hush implements ModInitializer {
 | `updateMovementSpeed()` | 空闲 III；阶段 1 追逐 I；阶段 2+ 追逐 II；阶段 4 >64 格追逐 III |
 | `updateBossFormRevert()` | 连续 600 tick 无目标且没有离线/旁观暂离的挑衅者才退回普通形态；`hasPendingProvoker()` 为真时暂停退回计时等待返回；退回只清愤怒/听觉记忆，不清挑衅者资格 |
 | `updatePhase4Trigger(float)` | 从 >30% 跌破 ≤30% 时触发 3 分钟增益，冷却 1200 tick |
+| `enterBossForm()` | 进入 Boss 形态并尝试 Boss 清场（5³，独立 900 tick 冷却）；若阶段直接为 4 再尝试阶段 4 清场（7³，独立冷却） |
+| `updateFormState()` / 清场触发 | 已在 Boss 形态时检测阶段首次进入 4，尝试阶段 4 清场；冷却只由对应清场触发时重置；清场仅销毁可破坏非流体方块且 `SKIP_DROPS`，实体不受影响 |
+| `travelDash()` / `clearDashObstacles(...)` | 冲刺子步追踪、`move(SELF, …)` 台阶/贴地、失败时按碰撞形状扫掠清障、扫掠盒接触任何存活非旁观玩家并以 `hush:yao_dash` 18/10 结算 |
+| `DashState` 驱动字段与方法 | 暂停/恢复 `SonicBarrage` 计时、施加/清理速度 V（amp 4）与抗性提升 IV（amp 3）、打断蓄力、仅目标碰撞结束或 600 tick 超时/目标失效结束 |
 | `isWatchedByPlayer()` | 非 Boss 形态下，32 格内有存活、非旁观玩家的视线夹角 ≤60° 且中间无方块碰撞箱遮挡时为 `true`；不依赖 Minecraft 几何的部分由 `GazeWatch` 计算 |
 | `shouldStandStill()` | 非 Boss、**无目标**且被注视时为 `true`（战斗中不生效）；否则仅在无目标且与玩家距离 16~32 格时为 `true` |
 | `meleeDamage()` / `meleePiercing()` / `spitDamage()` / `spitPiercing()` / `spitKnockback()` / `sonicDamage()` | 阶段数值档案：委托 `com.example.hush.combat.CombatProfile`（纯数值表，不依赖 Minecraft 类，由 `CombatProfileTest` 覆盖）；`meleeDamage()` 是写入属性的基础近战，实际命中另叠状态效果 |
@@ -114,7 +122,7 @@ public class Hush implements ModInitializer {
 
 #### 调试接口
 
-私有常量 `DEBUG` 默认关闭，排查时用系统属性 `-Dhush.debug=true` 打开；格式 `[Yao#<id>] <事件>`，事件含 `TRIGGER`、`SHOOT`、`SONIC enter/exit`、`BOSS form enter/exit`、`FORM`、`PHASE4 buff`、`MELEE`、`REGEN`、`PROVOKE sound vibration/attack`、`HEARING forget`、`HATE clear invalid ...`。
+私有常量 `DEBUG` 默认关闭，排查时用系统属性 `-Dhush.debug=true` 打开；格式 `[Yao#<id>] <事件>`，事件含 `TRIGGER`、`SHOOT`、`SONIC enter/exit`、`SONIC barrage enter/fire/exit`、`BOSS form enter/exit`、`PHASE a -> b hp=...`（阶段变化）、`FORM`、`PHASE4 buff`、`CLEAR boss/phase4 cleared=...` 与 `skipped now=... readyAt=...`、`DASH start/clear/contact hit/end ...`、`MELEE`、`REGEN`、`PROVOKE sound vibration/attack`、`HEARING forget`、`HATE clear invalid ...`。
 
 ### 3.3 `YaoYongshouSpitEntity`
 
@@ -124,7 +132,7 @@ public class Hush implements ModInitializer {
 | --- | --- |
 | `DAMAGE_TYPE` | `hush:yao_spit` |
 | `setAttack(float damage, float piercing, double knockback)` | 由发射方按阶段写入 |
-| `onEntityHit` | 客户端返回；同类/发射者/非生物不结算；伤害走 `YaoArmorPiercingDamageSource`；击退按写入值 |
+| `onEntityHit` | 客户端返回；同类/发射者/非生物不结算；伤害走 `YaoArmorPiercingDamageSource`；命中玩家且 `damage()` 返回 true 时通知 `YaoYongshouEntity.onDealtDamageToPlayer(player, false)` 重置无伤声波计时；击退按写入值 |
 | 弹体归属 | 自有实体类型 `hush:yao_spit`（`ModEntities.YAO_SPIT`），用 `getOwner()` 判断来源；渲染复用原版 `LlamaSpitEntityRenderer` |
 
 ### 3.4 `YaoArmorPiercingDamageSource`
@@ -135,6 +143,7 @@ public class Hush implements ModInitializer {
 | --- | --- |
 | 构造函数 | `(RegistryEntry<DamageType>, Entity source, Entity attacker, float piercing)` |
 | `getPiercing()` | 本发伤害中不参与护甲减伤的点数；由护甲 Mixin 读取 |
+| `captureArmorInput(float)` / `capturedArmorInput(float fallback)` | `LivingEntityArmorMixin` 在 `applyArmorToDamage` HEAD 记录入场原始伤害，RETURN 按原始伤害封顶再加回穿甲；否则穿甲大于剩余伤害时会被截短（18 点中 10 穿甲会变成 16）。每次伤害源只结算一个目标 |
 
 ### 3.5 注册类
 
@@ -147,6 +156,10 @@ public class Hush implements ModInitializer {
 | `AngerLedger` | `anger` / `addAnger` / `setAnger`、`markProvoker` / `isProvoker` / `anyProvoker(Predicate<UUID>)`、`retainPlayers(Predicate<UUID>) -> int`、`decayIfDue(now,interval,memory)` / `decayIfDue(now,interval,memory,Predicate<UUID> active)`、`clearHearing`、`markEventHeard` / `markSupplement` / `rollbackSupplement`、`allowMinorNoise` | 纯 Java 的每玩家愤怒、挑衅者资格、配对与限频记忆。`addAnger`/`setAnger` 自动登记挑衅者；`retainPlayers` 仅移除谓词拒绝者的 anger/provokers/全部记忆并返回移除条目数（实体只对死亡玩家拒绝）；带 `active` 谓词的 `decayIfDue` 只衰减活跃玩家，离线/旁观愤怒冻结；`clearHearing` 清空愤怒与听觉/限频记忆但保留挑衅者资格；由 `AngerLedgerTest` 覆盖 |
 | `GazeWatch` | `isWatching(dx, dy, dz, lx, ly, lz, distance)`、`MAX_ANGLE_DEGREES = 60`、`MAX_RANGE = 32` | 纯几何的「玩家是否注视目标」判定，不依赖 Minecraft；由 `GazeWatchTest` 覆盖 |
 | `SonicCycle` | `CHARGE_TICKS = 34`、`INTERVAL_TICKS = 160`、`tick()`（返回本 tick 是否开炮）、`isIdle()`、`isCharging()`、`reset()` | 声波蓄力/间隔节拍；实体持有两个实例（Boss 阶段 / 阶段 1）；由 `SonicCycleTest` 覆盖 |
+| `SonicBarrage` | `NO_DAMAGE_TICKS = 1200`、`REQUIRED_HITS = 2`、`observe(UUID)`、`advance()`、`onDamageDealt(UUID, boolean sonic)`、`reset()`、`isActive()`、`target()`、`noDamageTicks()`、`hits()` | 纯 Java 无伤声波状态机：当前目标、60 秒无实际伤害计时、2 次声波实际命中计数；切换/清空目标整体清零；不依赖 Minecraft；由 `SonicBarrageTest` 覆盖 |
+| `DashState` | `STUCK_WINDOW_TICKS = 200`、`STUCK_DISPLACEMENT = 0.1`、`MAX_DASH_TICKS = 600`、`tickChase(boolean, double x, double z)`（返回是否触发）、`tickDash()`、`endDash()`、`isDashing()`、`dashTicks()` | 纯 Java 冲刺状态机：200 tick 滑动窗口位移比较、30 秒计时与结束重置；由 `DashStateTest` 覆盖 |
+| `ClearArea` | `BOSS_HALF_EXTENT = 2`、`BOSS_CENTER_ABOVE_SUPPORT = 3`、`PHASE4_HALF_EXTENT = 3`、`PHASE4_CENTER_ABOVE_SUPPORT = 4`、`region(halfExtent, centerAboveSupport)`、`BOSS_REGION`、`PHASE4_REGION`、`Offset(x, y, z)` | 纯几何：相对支撑块的 5³（125 格）/7³（343 格）偏移，dy 从 1 开始不含支撑块；由 `ClearAreaTest` 覆盖 |
+| `ClearCooldown` | `TICKS = 900`、`tryBoss(long now)`、`tryPhase4(long now)`、`bossReadyAt()`、`phase4ReadyAt()` | 纯 Java 的两种独立清场冷却状态，只有对应 `try*` 成功才把该冷却设为 `now + 900`；由 `ClearCooldownTest` 覆盖 |
 | `AttackBand` | `forDistance(phase, distanceSquared)` → `MELEE` / `SPIT` / `RANDOM` / `SONIC` / `CHASE_ONLY` | 距离→攻击档的查表（顺序即优先级，覆盖 `(5,16]` / `(16,24]` / `(24,64]` 等连续区间）；由 `AttackBandTest` 覆盖 |
 | `TeleportSearch` | `findLandingSpot(ServerWorld, x, baseY, z)`、`isSpaceClear(ServerWorld, BlockPos)` | 传送落点搜索（3×3×4 空地判定；3×3 足迹必须全部在 `WorldBorder` 内）；只读方块，不改变实体状态 |
 | `BossBarView` | `track` / `untrack` / `hide` / `clear` / `update(shouldShow, age, percent, berserk, title)` | Boss 血条：只发给追踪玩家、10 tick 节流、阶段 4 紫色「（狂暴）」；只写血条状态 |
@@ -224,17 +237,17 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 
 ### 4.2 `damage_type`
 
-`data/hush/damage_type/yao_spit.json` 与 `yao_melee.json` 字段相同：
+`data/hush/damage_type/yao_spit.json`、`yao_melee.json`、`yao_dash.json` 字段模式相同（`message_id` 分别为各自名字）：
 
 ```json
 { "message_id": "yao_spit", "exhaustion": 0.1, "scaling": "never" }
 ```
 
-`scaling` 必须为 `never`，否则和平难度下伤害被清零。新增伤害类型时同步：RegistryKey → 数据文件 → `lang` 的 `death.attack.<message_id>`。
+`scaling` 必须为 `never`，否则和平难度下伤害被清零。新增伤害类型时同步：RegistryKey → 数据文件 → `lang` 的 `death.attack.<message_id>`。当前三种均为 `exhaustion: 0.1`、`scaling: never`；`yao_dash` 的 Java 常量为 `YaoYongshouEntity.DASH_DAMAGE_TYPE`。
 
 ### 4.3 语言文件
 
-`assets/hush/lang/zh_cn.json` / `en_us.json`，键成对出现：`entity.hush.yao_yongshou`、`item.hush.yao_yongshou_spawn_egg`、`subtitles.hush.entity.yao_yongshou.*`、`death.attack.yao_spit`、`death.attack.yao_melee`。
+`assets/hush/lang/zh_cn.json` / `en_us.json`，键成对出现：`entity.hush.yao_yongshou`、`item.hush.yao_yongshou_spawn_egg`、`subtitles.hush.entity.yao_yongshou.*`、`death.attack.yao_spit`、`death.attack.yao_melee`、`death.attack.yao_dash`（中文「%1$s 被 %2$s 撞死了」/英文 `%1$s was rammed to death by %2$s`）。
 
 ### 4.4 模型与贴图
 

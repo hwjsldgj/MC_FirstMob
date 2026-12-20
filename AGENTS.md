@@ -9,7 +9,7 @@
 - **不擅自扩大范围**：只改本次任务需要的文件；无关问题先报告，不顺手重构。
 - **启动游戏前说明**：跑 `runClient` 前一句话说明是否需要协助，目的 **≤15 字**。
 
-提交前四项自检（缺一项不提交）：`build` 过且单测未减少（当前 49）· `git status` 只含本次文件 · 已补 `changelog.d/` 片段（不读也不改 `CHANGELOG.md`）· PR 正文写了「没验证什么」。
+提交前四项自检（缺一项不提交）：`build` 过且单测未减少（当前 74）· `git status` 只含本次文件 · 已补 `changelog.d/` 片段（不读也不改 `CHANGELOG.md`）· PR 正文写了「没验证什么」。
 
 ## 2. 事实来源
 
@@ -30,7 +30,7 @@ $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 .\gradlew.bat build                                    # 编译 + 单测 + 资源校验
-.\gradlew.bat test                                     # 纯逻辑单测 49 条，不进游戏
+.\gradlew.bat test                                     # 纯逻辑单测 74 条，不进游戏
 .\gradlew.bat test --tests "com.example.hush.combat.*" # 只跑某个包
 .\gradlew.bat clean build                              # 结果可疑时先 clean
 .\gradlew.bat runClient                                # 日志 run/logs/latest.log
@@ -46,7 +46,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 | 路径 | 职责 |
 | --- | --- |
 | `entity/` | 实体编排、口水实体、穿甲伤害源、`TeleportSearch`、`goal/` 下 6 个 AI 目标 |
-| `combat/` | 纯数值与几何：`CombatProfile`、`AttackBand`、`SonicCycle`、`GazeWatch` |
+| `combat/` | 纯数值、几何与状态机：`CombatProfile`、`AttackBand`、`SonicCycle`、`GazeWatch`、`SonicBarrage`、`DashState`、`ClearArea`、`ClearCooldown` |
 | `hearing/` | `AngerLedger`：愤怒、挑衅者资格、配对窗口、衰减 |
 | `visual/` · `spawn/` | Boss 血条与粒子 · `ClassroomPolicy`、`ClassroomStructure` |
 | `mixin/` · `registry/` | 三个 Mixin · `ModEntities`、`ModItems`、`ModSounds` |
@@ -59,7 +59,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 1. `targetSelector` 始终为空，反击只由 `damage()` 计数；不加回 `RevengeGoal`/`SpitRevengeGoal`，不继承 `LlamaEntity`。（P1-01）
 2. 同类永不被 `setTarget` 接受，口水不伤同类；目标已死时 `setTarget` 只许清空。（P1-02、P1-07）
 3. 阶段 2+ 只从挑衅者中索敌，不得回退 `nearestPlayer()`；阶段 2 超 32 格脱锁，阶段 3/4 永不因距离脱锁。（P1-05）
-4. ≤5 格不生成口水；阶段 1 的远程手段由愤怒档位决定、声波只在激怒档；阶段 4 近距随机档按 `RANDOM_*` 常量取值。（P2-01～03）
+4. 未处于无伤声波状态时，≤5 格不生成口水；阶段 1 的远程手段由愤怒档位决定、声波只在激怒档；阶段 4 近距随机档按 `RANDOM_*` 常量取值。无伤声波状态（全部阶段、站定只放声波）优先于普通距离档。（P2-01～03、P8-02）
 5. 口水与近战伤害类型必须 `"scaling": "never"`，声波用 `minecraft:sonic_boom`。（P2-04）
 6. 部分穿甲只用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`，**不得**拆成两次 `damage()`。（P2-05）
 7. 阶段属性重算比 `getBaseValue()`；近战读最终 `GENERIC_ATTACK_DAMAGE`，不用 `CombatProfile.meleeDamage()`。（P3-03、P3-04）
@@ -69,10 +69,14 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 11. 教室每村只掷一次概率，确认进入 `children` 后才 `markBuilt`，每村最多一间。（P7-01、P7-02）
 12. 版本区间 `>=1.21.1 <1.21.2`，Mixin `required: true`、描述符用字符串；升级前先看 [COUPLING](docs/COUPLING.md)。（P6-06）
 13. 代码规范：Tab 缩进；阈值/时长先定在类顶部常量；日志走 `debug(...)`（`HUSH_DEBUG=1` 或 `-Phush.debug=true`），不用 `LOGGER.info`；Mixin 回调用 `hush$` 前缀；资源 ID 一律 `Hush.id(...)`。无 linter/格式化任务，手工保证。
+14. 无伤声波：全部阶段、按当前目标计 60 秒无实际伤害（`SonicBarrage.NO_DAMAGE_TICKS = 1200`）即触发；只认 `damage()` 返回 true 的近战/口水/声波/冲刺接触实际伤害来重置与计数，创造/免疫不算；只放现有声波并站定、实际命中 2 次退出，目标失效即清零；冲刺期间暂停计时且不得进入，状态不写 NBT。（P8-01、P8-02）
+15. 入场清场：进入 Boss 清 5³（中心 S 上方第 3 格）、进入阶段 4 清 7³（中心 S 上方第 4 格），阶段 1 愤怒不清；两种各有独立 900 tick 冷却、只在对应清场触发时重置，低血量直接进 Boss 两者同瞬间各判各的；只清可破坏非流体方块且不掉落，不可破坏方块/流体保留、实体与支撑块不动。（P8-03～P8-05）
+16. 冲刺：仅在主动追击的当前玩家目标上、连续 200 tick 窗口位移 <0.1 格时触发，固定 0.6 格/tick 追踪、最长 600 tick，碰到目标或目标失效即结束；期间速度 V（amp 4）+抗性 IV（amp 3）直到结束并恢复常规增益，禁用一切攻击（Goal 与攻击入口双层拒绝）。接触扫掠碰撞箱内所有存活非旁观玩家，`hush:yao_dash` 单次 18 点（10 穿甲，`scaling: never`），不设冲刺专属冷却、靠原版无敌帧；受击本身不打断，状态不写 NBT。（P8-06～P8-09）
+17. 冲刺清障只在正常 `move` 被挡时清“碰撞形状与前进扫掠盒相交”的可破坏非流体方块、不掉落；不得挖脚下/支撑地面、可走的台阶/坡面或清不可破坏方块与流体，不得穿墙，被挡满 30 秒结束。（P8-10）
 
 ## 7. 验证流程
 
-1. `.\gradlew.bat build`：`BUILD SUCCESSFUL`，49 条单测全绿（CI 跑同一条）。
+1. `.\gradlew.bat build`：`BUILD SUCCESSFUL`，74 条单测全绿（CI 跑同一条）。
 2. `.\gradlew.bat runClient`：进世界不抛 `InvalidMixinException`；测试前先 `/kill @e[type=hush:yao_yongshou]` 再 `/summon hush:yao_yongshou ~ ~ ~`。
 3. 手工回归：按 [SPEC §10](docs/SPEC.md#10-验收用例) 逐项做，改到哪条验哪条；改教室加 [§10.1](docs/SPEC.md#101-村庄教室验收)。
 4. 服务端冒烟：按 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟) 跑 23 项断言（CI 门槛 ≥19）。
