@@ -1,38 +1,101 @@
-# AGENTS.md
+# 工程约定（AGENTS.md）
 
-给后续接手本项目的 AI / 协作者的工程约定。**改代码前先读这一页**；行为细节与数值以 [docs/SPEC.md](docs/SPEC.md) 为准，本文件只留工程约定、红线与踩坑。
+`D:\pcl\FirstMob` 的工程入口：环境、命令、结构、红线与踩坑、验证、Git 流程。**改代码前先读这一页。**
 
-## 项目
+本文件只写工程约定，不复述行为细节与数值。各主题的唯一事实来源：
+
+| 主题 | 事实来源 |
+| --- | --- |
+| 行为、状态机、数值、验收用例 | [docs/SPEC.md](docs/SPEC.md) |
+| 注册 ID、Java 接口、Mixin、资源契约、稳定度 | [docs/API.md](docs/API.md) |
+| 原版依赖逐项取舍 | [docs/COUPLING.md](docs/COUPLING.md) |
+| 包职责、依赖方向、拆分状态 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 破坏性变更与迁移 | [docs/BREAKING.md](docs/BREAKING.md) |
+| 玩家可见玩法、已知限制 | [README.md](README.md) |
+| 文档索引与维护规则 | [docs/README.md](docs/README.md) |
+
+> 工作区根 `D:\pcl` 的旧 `AGENTS.md` 已废弃，宿主环境相关内容已并入本文件。`D:\pcl` 是 PCL 启动器根目录、**不是** git 仓库，不要在那里 `git init`。
+
+## 1. 项目速览
 
 Minecraft **1.21.1 Fabric** 模组「肃静」（`hush`），新增生物「姚永寿」（`hush:yao_yongshou`）与刷怪蛋。
 
-- 基类 `PathAwareEntity`（不继承羊驼），保留普通寻路 + `RangedAttackMob` 吐口水；僵尸外形 + 原版僵尸贴图，刷怪蛋是自定义贴图的平面模型（单面、正反共面）
-- 四阶段按当前血量取档：<80% 进 Boss、<60% 完全锁定、≤30% 狂暴
+- 基类 `PathAwareEntity`（不继承羊驼），普通寻路 + `RangedAttackMob` 吐口水；僵尸外形 + 原版僵尸贴图，刷怪蛋是自定义贴图的平面模型（单面、正反共面）。
+- 四阶段按当前血量取档：<80% 进 Boss、<60% 完全锁定、≤30% 狂暴。
+- 版本号在 `gradle.properties` 的 `version`，当前 `0.1.0-SNAPSHOT`（**未发布**，不要写成正式版号）；产物 `build/libs/hush-0.1.0-SNAPSHOT.jar`。
+- 许可：保留全部权利（All Rights Reserved），正式发布前不授予使用许可。
 
-行为规则、状态机与数值：**[docs/SPEC.md](docs/SPEC.md)**；注册 ID、Java 接口、资源契约：**[docs/API.md](docs/API.md)**。
+## 2. 环境
 
-## 环境与命令
+### 2.1 工具链与路径
 
 | 项目 | 值 |
 | --- | --- |
-| JDK | `D:\pcl\jdk-21`（用 `JAVA_HOME` 指向它；仓库不写 `org.gradle.java.home`，否则他人机器/CI 会直接构建失败） |
+| 工作区根 / cwd | `D:\pcl` / `D:\pcl\FirstMob`；相对路径按 cwd 解析，操作 PCL 根目录的其他文件时写绝对路径 |
+| JDK | `D:\pcl\jdk-21`（Microsoft OpenJDK 21.0.13.0.2 LTS），用 `JAVA_HOME` 指向它 |
 | Gradle 缓存 | `D:\pcl\gradle_cache`（`GRADLE_USER_HOME`） |
 | Gradle | 9.4.0（Loom 1.15.5 的 `-remap` 插件要求 9.x） |
-| 测试世界 | `run/saves/新的世界` |
+
+- 仓库不写 `org.gradle.java.home`：本机路径写进仓库会让他人机器与 CI 直接构建失败，本地与 CI 都靠 `JAVA_HOME` 选 JDK 21。
+- `run/`、`build/`、`.gradle/`、`*.log` 在 `.gitignore` 中；`run-client-test.log` 属本地日志，不要提交。
+
+### 2.2 两个游戏目录（不要混用）
+
+| 用途 | 路径 | 说明 |
+| --- | --- | --- |
+| 开发客户端 | `FirstMob/run/` | `gradlew.bat runClient` 的独立游戏目录；存档 `run/saves/新的世界`，日志 `run/logs/latest.log` |
+| PCL 实例 | `D:\pcl\.minecraft\versions\1.21.1-Fabric 0.20.1_mod\` | 手工验证正式 jar 用；版本隔离，`mods/` 目前只有 `fabric-api-0.116.17+1.21.1.jar` |
+
+手工验证 jar：把 `build/libs/hush-0.1.0-SNAPSHOT.jar` 复制进**该实例**的 `mods/`，再用 PCL 启动这个实例。两套目录互不影响，不要把一边的存档或配置当成另一边。
+
+PCL 根目录的其余内容（`jdk-21/`、`gradle_cache/`、`.minecraft/`、`PCL/` 配置与日志、启动器 exe、`整合包/`、`schematic-manager/`）与本项目无关或只读，未经明确要求不要修改。
+
+### 2.3 网络与镜像
+
+- Maven 走阿里云镜像，Gradle 发行包走腾讯云，Loom 的库与版本清单走 BMCLAPI（`loom_libraries_base` / `loom_version_manifests`）。
+- `loom_resources_base` 单独走官方 `resources.download.minecraft.net`：BMCLAPI 的 assets 会卡在大体积语言文件（600~770 KB）上，`runClient` 停在 `:downloadAssets`；2026-11-21 实测官方 CDN 可直连并下完。CI runner 在海外，`LOOM_ARGS` 已整体改回官方源。
+- 下载失败先看 `gradle_cache` 是否已有缓存；不要擅自换全局代理或改镜像地址。
+
+### 2.4 权限与隐私
+
+- 权限取决于会话开始时的快照（Full Access 下命令直接执行）；若被拒，按提示对**同一条命令**提升权限重试一次并在理由里说明，不要改 ACL 绕过。
+- 只读检查优先，不要长期用全权限跑无关命令。
+- 不要把 `.minecraft/launcher_profiles.json`、`PCL/config.v1.yml`、账号令牌或完整启动器日志贴进对话、提交或文档。
+
+## 3. 常用命令
 
 ```powershell
+cd D:\pcl\FirstMob
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
-.\gradlew.bat build     # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test      # 纯逻辑单测 49 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
-.\gradlew.bat runClient # 开发客户端，日志 run/logs/latest.log
+
+.\gradlew.bat build      # 编译 + 单测 + 资源校验；产物 build/libs/hush-0.1.0-SNAPSHOT.jar
+.\gradlew.bat test       # 只跑纯逻辑单测：49 条 / 7 个类，不需要进入游戏（分布见 §4）
+.\gradlew.bat runClient  # 开发客户端，日志 run/logs/latest.log
+git status --short
+git log --oneline -5
 ```
 
-国内镜像已写进仓库：阿里云 Maven、BMCLAPI、腾讯云 Gradle 发行包。
+### 3.1 本地复现服务端冒烟
 
-> 若 gradle / git 写入 `D:\pcl` 被拒，按提示对同一条命令提升权限重试一次；`write` / `edit` 工具不受影响。
+```powershell
+cd D:\pcl\FirstMob
+# 1) 准备：python ci\fetch_carpet.py（固定版本 Carpet 1.4.147 放进 run/mods）
+# 2) run/eula.txt 写 eula=true；run/server.properties 设
+#    level-name=smoke、enable-rcon=true、rcon.port=25575、rcon.password=hush-smoke、
+#    level-type=minecraft\:flat（冒烟世界必须超平坦，否则注视用例无法触发）
+$env:HUSH_DEBUG='1'      # 打开 debug(...) 日志
+.\gradlew.bat runServer
+# 3) 看到 HUSH_SMOKE_DONE 后，在 ci 目录跑（脚本自己停服）：
+cd ci
+python fake_player_smoke.py --report ..\build\smoke-report.txt --log ..\run\logs\latest.log
+# 只想手动发指令时：
+python ci\rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
+```
 
-## 代码结构
+冒烟数据包要先放进 `run/smoke/datapacks`（复制 `ci/smoke-datapack`），否则启动后不会打印 `HUSH_SMOKE_*` 标记。
+
+## 4. 代码结构
 
 ```
 src/main/java/com/example/hush
@@ -83,78 +146,100 @@ src/client/java/com/example/hush/client
 docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BREAKING / 文档索引
 ```
 
-## 不变量（改完逐条确认）
+单测合计 49 条；新增或调整纯逻辑时同步更新上面的类名与条数（`gradlew.bat test` 给出真实总数）。实体类只做编排，具体规则放在可单测的纯逻辑类里，行数不写死。
 
-1. `targetSelector` 始终为空；反击只由 `damage()` 计数，不靠 `RevengeGoal`。
-2. 同类永不被 `setTarget` 接受，口水永不伤害同类。
-3. 阶段 1 的远程手段只由愤怒档位决定：警觉吐口水，100 激怒只在 17~24 格放声波；6~16 格仍吐口水。
-4. 近战距离内不生成口水（所有阶段 ≤5 格）；声波蓄力开始后必须先打完这一发。
-5. 阶段 2+ 不因声音积累愤怒、好奇或声波，但会把被听到的发声者登记为挑衅者；只在挑衅者中索敌，阶段 2 超 32 格脱锁，阶段 3/4 永不因距离脱锁，无挑衅者不索敌。
-6. 阶段 4 的 >16~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
-7. 没有幼年、繁殖、骑乘与箱子：基类是 `PathAwareEntity`，`isBaby()` 恒 false，`interactMob` 返回 `PASS`。
-8. 音效事件必须用 `{"type": "event"}` 转发原版事件。
-9. 刷怪蛋模型不能写 `"parent": "item/generated"`。
-10. 口水与近战的伤害类型必须 `scaling: never`；声波用 `minecraft:sonic_boom`。
-11. 反击计数只在 `shootAt` / `tryAttack` 命中时扣减。
-12. Boss 形态退回只在连续 600 tick 无可攻击目标且没有离线/旁观暂离的挑衅者时发生（`hasPendingProvoker()` 为真则暂停计时等待返回）；退回后血量仍 <80% 时必须重新获得目标才再次变身（`bossFormDormant`）。
-13. 护甲每 tick 按阶段重算：5/10/15/20，韧性恒 0；`Attack Damage` 属性基础值同步为阶段基础近战 5/8/8/10，实际命中读取最终属性值（力量 I 在阶段 3/4 实际 +3 → 11/13）；阶段重算必须比较基础值，不能比较被状态效果修饰的最终值。
-14. 脱战回血只在玩家 200 tick 未造成伤害且未满血时挂生命恢复 I；满血或被再次打中立即移除。
-15. 听觉只有一个愤怒入口：振动是主来源，音效只补"同一动作没有 GameEvent"的声音（2 tick 配对）。
-16. 愤怒每玩家独立 0~100、每 20 tick -1；`<30` 冷静、`30~99` 警觉、`100` 激怒；声波进入 100、退出 `<90`。
-17. 好奇只在阶段 1 冷静且无目标时触发：看声源 40 tick、40 tick 冷却；目标/声波/Boss 形态出现立即停止。
-18. `Vibrations` 必须在服务端每 tick 推 `Vibrations.Ticker.tick`，并在 `updateEventHandler` 把 `EntityGameEventHandler` 交给回调。
-19. 部分穿甲只能用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`，**不要**拆成两次 `damage()`；原因见踩坑 2。
-20. 阶段 4 的额外增益由「跌破 30%」事件触发，冷却 1200 tick，可重复；不能每 tick 重刷。
-21. 空闲传送落点的 3×3 足迹必须完整位于 `WorldBorder` 内；越界跳过，近点/fallback 都无解时留在原位并在 100 tick 后重试。
-22. 平原村庄教室只在普通平原村庄的 `minecraft:village/plains/houses` 主池插入：`ClassroomPolicy.CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`，每个村庄只掷一次；命中后最多建成一间（确认教室已进入 `children` 后不再提供）。不要改成覆盖 `houses.json` 或按权重/槽位重复抽取，那会破坏 80% 与每村最多一间。
-23. `data/hush/structure/classroom.nbt` 当前是占位（原版 `plains_small_house_1` 复制件，两个 Jigsaw 的池置为 `minecraft:empty`，室内加姚永寿实体）；实体 NBT 必须保留 `id = hush:yao_yongshou`、`CustomName = {"text":"姚永寿"}`、`PersistenceRequired:1b`、无 `UUID`、不用刷怪笼。用户自制教室直接覆盖该文件，别改代码里的模板 ID。
-24. 离线/旁观保留、死亡清除：`YaoYongshouEntity.forgetInvalidPlayers` 的账本谓词是 `player == null || player.isAlive()`——离线（找不到玩家）和旁观（仍存活）都**保留** `anger`/`provokers`/听觉记忆，只清指向他们的当前目标、反击/攻击者、`sonicTarget`、阶段 3/4 `lockTarget`、Boss 声波节拍与寻路；返回后阶段 1 从冻结的愤怒继续、Boss 凭保留的挑衅者资格重新锁定。`AngerLedger.decayIfDue(..., active)` 只衰减在线、存活且非旁观玩家，离线/旁观愤怒冻结。玩家死亡由 `ServerLivingEntityEvents.AFTER_DEATH` 即时调用 `forgetPlayerOnDeath(uuid)` 清空该玩家全部账本与实体引用（tick 账本清理只对在线已死亡者兜底），不依赖离线清理。`clearHearing()` 只清愤怒/听觉/限频记忆，**不得**清 `provokers`。
-25. 未攻击过姚永寿且未发出被它听到声音的玩家不得被索敌：阶段 1 只由愤怒/受击反击产生目标；阶段 2+ 的 `resolveBossTarget` 只能从 `ledger.isProvoker(uuid)` 的玩家中选（`nearestProvoker` / `getEligibleProvoker`），不得回退到任意 `nearestPlayer()`。挑衅者资格不随愤怒衰减；离线、旁观、退出 Boss（`clearHearing`）都保留，只随玩家死亡（AFTER_DEATH）或服务器关闭清空，愤怒与资格不写 NBT。Boss 阶段存在离线/旁观挑衅者时 `hasPendingProvoker()` 使 `updateBossFormRevert` 暂停退回计时等待返回；没有可用/暂离挑衅者且连续 600 tick 无目标才退回。Boss 听声只登记资格，不加愤怒/好奇。阶段 3/4 的近战实际伤害必须读取最终 `GENERIC_ATTACK_DAMAGE` 属性（含力量 I 的 +3），不能直接拿 `CombatProfile.meleeDamage`；阶段属性重算必须比较基础值，不能比较被力量修饰的最终值。
+## 5. 红线与踩坑（别改回去）
 
-完整的判定条件、阈值与验收用例见 [docs/SPEC.md](docs/SPEC.md)。
+下面每条都是「约束 + 原因 + 踩过的坑」，按主题分组，逐条自检；行为口径以 [SPEC §9 不变量](docs/SPEC.md#9-不变量) 与各章为准。
 
-## 代码规范
+### 5.1 目标与索敌
+
+- `targetSelector` 始终为空；反击只由 `damage()` 计数，不靠 `RevengeGoal`。旧基类 `LlamaEntity` 的 `targetSelector` 自带 `SpitRevengeGoal`，会在清空目标后立刻锁回上次攻击者；现在基类是 `PathAwareEntity`，`initGoals` 仍先 `goalSelector.clear()` / `targetSelector.clear()` 再重建。不要改回继承羊驼，也不要加回 `RevengeGoal` / `SpitRevengeGoal`。
+- 同类永不被 `setTarget` 接受，口水永不伤害同类。
+- 未攻击过它、也没发出被它听到声音的玩家不得被索敌：阶段 1 只由愤怒/受击反击产生目标；阶段 2+ 的 `resolveBossTarget` 只能从 `ledger.isProvoker(uuid)` 的玩家中选，不得回退到任意 `nearestPlayer()`。
+- `nearestPlayer()` 仍服务于空闲跟随与注视，不能直接改它的含义；Boss 索敌用 `nearestProvoker` / `getEligibleProvoker` / `isEligibleProvoker`。
+- 阶段 2+ 只在挑衅者中索敌：阶段 2 超 32 格脱锁，阶段 3/4 永不因距离脱锁，无可用挑衅者时不立即索敌。
+- 近战抢目标：`CloseMeleeGoal` 必须在 `canStart` 与 `shouldContinue` 两处都卡 5 格，否则会在 6~16 格区间抢走口水的目标。
+- 目标已死亡/已移除时，`setTarget` 只允许清空，不允许换成别人。
+- 反击计数只在 `shootAt` / `tryAttack` 真正命中时扣减。
+- 没有幼年、繁殖、骑乘与箱子：`isBaby()` 恒 false，`interactMob` 返回 `PASS`；新基类没有羊驼的繁殖/幼年接口，不要覆写或加回来（刷怪蛋只用 `spawnEgg` 流程，不生成幼体）。
+
+### 5.2 攻击档位、伤害与穿甲
+
+- 阶段 1 的远程手段只由愤怒档位决定：警觉吐口水，100 激怒只在 17~24 格放声波；6~16 格仍吐口水。
+- 近战距离内不生成口水（所有阶段 ≤5 格）；声波蓄力开始后必须先打完这一发，不能被新一轮决策打断。
+- 阶段 4 的 >16~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
+- 和平难度不清零伤害：`PlayerEntity.damage` 会把 `isScaledWithDifficulty()` 的伤害清零，所以口水和近战都用自定义伤害类型（`yao_spit` / `yao_melee`），`"scaling": "never"`；声波继续用 `minecraft:sonic_boom`。
+- 部分穿甲不能拆两次伤害：同一 tick 第二次 `damage()` 会走无敌帧被吞。用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`，在 `applyArmorToDamage` 里先减穿甲值、`RETURN` 时再加回。
+- 穿甲值按本次伤害封顶；负值或非有限值要有兜底，避免变成加血。
+- 击退方向：`LivingEntity.takeKnockback(strength, x, z)` 内部会取反，要传「从目标指向攻击者」的向量。
+- 致命伤后不再锁定或吐口水：`damage()` 在 `super.damage()` 之后检查 `isAlive()`，已死就只做清理。
+- 首次锁定只在真正发射口水后写冷却；`shootAt` 要返回「是否发射」，不能按「尝试过」算。
+- 击杀经验固定 **500 点**（`getXpToDrop` 返回 `BOSS_XP_REWARD`），非 Boss 形态也一样；要改先改 SPEC 与 README。
+
+### 5.3 阶段、属性与增益
+
+- 属性表自己补：`movement_speed` 0.175、`follow_range` 40、`step_height` 1、`safe_fall_distance` 6、`fall_damage_multiplier` 0.5；`MobEntity` 默认没有 `GENERIC_ATTACK_DAMAGE`，`ModEntities` 里必须补基值 5，近战才不会崩。
+- 阶段护甲每 tick 按档重算：5 / 10 / 15 / 20，韧性 0；`GENERIC_ATTACK_DAMAGE` 基值 5 / 8 / 8 / 10。
+- 力量 I 必须进近战：阶段 3/4 的 `tryAttack` 读最终 `GENERIC_ATTACK_DAMAGE`（含力量 I 的 +3，即 11 / 13），不能直接用 `CombatProfile.meleeDamage()`，否则面板显示 11/13、实际仍打 8/10。
+- 阶段属性重算必须比较 `getBaseValue()`，不能比较被力量修饰的最终值，否则每 tick 都误判「需要重算」并把 `FORM` 日志刷爆。
+- `ensureInfiniteEffect` 必须返回 `addStatusEffect` 的真实结果，不能假定一定成功（已有同效果时不会再添加）。
+- 阶段 4 的额外增益由「跌破 30%」的事件触发，冷却 **1200 tick**，可重复触发；不要每 tick 无条件续。
+- 回血跨阈值只降阶段、撤增益，不退出 Boss 形态；退出只在连续 **600 tick** 无目标、且没有可返回的挑衅者时发生；退回后血量仍 <80% 需重新获得目标才再变身（`bossFormDormant`）。
+- 脱战回血：200 tick 未受伤且未满血时挂生命恢复 I，满血或挨打立即移除。
+
+### 5.4 听觉、愤怒与挑衅者
+
+- 单一愤怒入口：振动为主，音效只补「没有对应 GameEvent」的声音（2 tick 配对）。不要给同一事件既发振动又单独加愤怒，否则翻倍。
+- 振动事件不在同一 tick 到达，且带距离延迟；补充音效要能回滚：同 tick 先按 `accepts` 标记，`undoSupplementIfAny` 在官方事件到达时撤销补充值。
+- `Vibrations` 每 tick 要推进 `Vibrations.Ticker.tick`，并把 `updateEventHandler` 交给实体的 `EntityGameEventHandler`，否则振动永远收不到。
+- 愤怒 0~100，每 20 tick 减 1：<30 冷静 / 30~99 警觉 / 100 激怒；声波在 100 进入、<90 退出，避免边界抖动。
+- 好奇只属于阶段 1 的冷静无目标状态：看声源 40 tick、冷却 40 tick；有目标、放声波或进 Boss 立即停止。
+- 挑衅者资格不随愤怒衰减：离线、旁观、退出 Boss（`clearHearing()`）都保留，只随玩家死亡（`AFTER_DEATH` → `forgetPlayerOnDeath`）或服务器关闭清空；`clearHearing()` 只清愤怒/听觉/限频记忆，**不得**清 `provokers`；愤怒与资格都不写 NBT。
+- 离线/旁观期间愤怒衰减要冻结：`AngerLedger.decayIfDue(..., active)` 只对非旁观、在线的玩家生效，返回后继续。
+- 离线/旁观只清实体级引用，不清账本：`forgetInvalidPlayers` 的账本谓词是 `player == null || player.isAlive()`；`dropInvalidTarget` 只清指向他们的当前目标、反击/攻击者、`sonicTarget`、阶段 3/4 `lockTarget`、Boss 声波节拍与寻路。返回后阶段 1 从冻结的愤怒继续，Boss 凭保留的挑衅者资格重新锁定。不要把离线/旁观玩家当成「应清除」传给 `retainPlayers`。
+- 死亡必须即时清除：Fabric `ServerLivingEntityEvents.AFTER_DEATH` 调用所有已加载姚永寿的 `forgetPlayerOnDeath(uuid)`，清资格/愤怒/记忆/目标/硬锁，覆盖「死亡后立刻断开」；Carpet 假玩家的 `/kill` 不触发玩家 `onDeath`，可用来模拟纯离线；真实死亡用 `/damage ... minecraft:generic_kill`（日志 `HEARING forget`）。验收用 A17/A24/A33/A34/A38/A39。
+- Boss 阶段存在离线/旁观挑衅者时，`hasPendingProvoker()` 让 `updateBossFormRevert` 暂停退回计时等待返回；Boss 听声只 `markProvoker`，不加愤怒/好奇，也不放声波。
+- `YaoVibrationCallback.accepts` 不能因 `bossForm` 直接拒绝，`dispatchSupplement` 也不能跳过 Boss，否则「发出声音」的玩家永远进不了 Boss 的可锁定集合。验收用 A34–A36、A38、A39 与本地 R4/R5 回归。
+
+### 5.5 注视、跟随与传送
+
+- 注视遮挡按方块碰撞箱：每 **5 tick** 用 `RaycastContext.ShapeType.COLLIDER` 采样，隔墙不算，但玻璃、树叶这类有碰撞箱的方块也会挡住；不要改成只看距离与夹角，也不要改成每 tick 采样。
+- 注视验收依赖超平坦世界（`level-type=minecraft:flat`），否则射线被地形挡住、`GAZE` 分支不触发。
+- 空闲传送：偏角 35°~145°（左右随机，**不要出现正前方**），半径 18~22，落点需 3×3×4 空地；找不到就退到 48~64 格再试，5 秒（100 tick）后重试。
+- 3×3 足迹必须完整落在 `WorldBorder` 内；越界直接跳过该候选。近点与 fallback 都无解时留在原位，100 tick 后重试。
+
+### 5.6 表现、资源与版本元数据
+
+- 音效事件必须用 `{"type": "event"}` 转发原版事件，不能写死 sound id。
+- 刷怪蛋模型不能写 `"parent": "item/generated"`，否则按 alpha 生成挤压壳、忽略 `elements`。
+- 渲染取模型部件用 `context.getPart(EntityModelLayers.ZOMBIE)`，不是 `bakeLayer`。
+- 攻击动画用 `ATTACK_START_AGE = age`，渲染侧按 `age + tickDelta` 插值；不要用 `handSwingProgress`（会被原版挥臂覆盖）。
+- Mixin 由 Loom 1.15 的 `remapJar` 重映射，不需要手写 refmap；手写 refmap 会直接报错。
+- `fabric.mod.json` 版本区间保持 `>=1.21.1 <1.21.2`，`mixin` 配置 `required: true`、描述符用字符串；未验证的版本应在加载期被拒绝，而不是装上去才崩。
+- 旧存档兼容：羊驼遗留的 `Tame` / `ChestedHorse` / `Variant` / `Strength` / `Age` 等标签会被忽略，实体本身可继续用；冒烟断言「不崩且血量 100」必须保持。
+
+### 5.7 村庄教室生成
+
+- `VillageClassroomMixin` 重定向 `StructurePoolGenerator#generatePiece` 中主池 `getElementIndicesInRandomOrder`（`ordinal = 0`）；每个村庄只掷一次 `nextInt(100)`（`CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`），命中就把教室候选插到首位，原版候选保持原洗牌顺序跟在后面。
+- 每村最多一间：只有确认本次注入的教室实例出现在 `children` 后才 `markBuilt()`；一旦建成 `shouldOffer()` 永远为 false；每次候选列表最多插一次。不要在「命中」时立刻标记（可能放不下而白占名额）。
+- 不要覆盖 `houses.json` 之类的原版池文件，也不要在 `json` 里追加教室元素；注入失败要自然落回普通候选。
+- 模板保持小体积：当前用 `plains_small_house_1`（7×7×7），两个 Jigsaw 连接块的 pool 都是 `minecraft:empty`，室内 `(3.5, 1.0, 3.5)` 放姚永寿。不要改回 `plains_library_1`（实测 74 个村庄只有 21 间成功落下）。
+- 教室 NBT 必须保留 `id`、`CustomName`、`PersistenceRequired`；不要写 `UUID`，不要用刷怪笼。用户替换 `data/hush/structure/classroom.nbt` 即可换内容，不要改代码里的模板 ID。
+
+## 6. 代码规范
 
 - 缩进沿用 Tab；阈值、距离、时长一律先定义成类顶部常量，注释说明用途，不写魔法数字。
-- 注释写"为什么"（尤其是原版兼容、踩坑原因），不写"是什么"；公共方法用 Javadoc 说明契约。
-- 日志统一走 `debug(...)`，受 `DEBUG` 开关控制；不要直接 `LOGGER.info`。
+- 注释写「为什么」（尤其是原版兼容、踩坑原因），不写「是什么」；公共方法用 Javadoc 说明契约。
+- 日志统一走 `debug(...)`，受 `DEBUG` 开关控制（`HUSH_DEBUG=1` 或 `-Phush.debug=true`）；不要直接 `LOGGER.info`。
 - Mixin 回调方法用 `hush$` 前缀；新增注入点要同步 `docs/API.md`。
 - 资源 ID 一律用 `Hush.id(...)` 生成，不手写字符串拼接。
 
-## 踩过的坑（别改回去）
+## 7. 验证流程
 
-1. **和平难度伤害**：`PlayerEntity.damage` 会把 `isScaledWithDifficulty()` 的伤害清零，所以口水和近战都用自定义伤害类型（`yao_spit` / `yao_melee`），`"scaling": "never"`。
-2. **部分穿甲不能拆两次伤害**：同一 tick 第二次 `damage()` 会走无敌帧被吞。用 `LivingEntityArmorMixin` 在 `applyArmorToDamage` 里先减穿甲值、RETURN 时加回。
-3. **击退方向**：`LivingEntity.takeKnockback(strength, x, z)` 内部会取反，要传「从目标指向攻击者」的向量。
-4. **属性缺失**：`MobEntity` 默认没有 `GENERIC_ATTACK_DAMAGE`（换基类前是羊驼没有）；`ModEntities` 里必须补（基值 5），近战才不会崩。
-5. **渲染取值**：模型层用 `context.getPart(EntityModelLayers.ZOMBIE)`，不是 `bakeLayer`。
-6. **空闲传送**：偏角随机在 35°~145°（左右随机，**不要出现正前方**），半径 18~22 格，落点必须 3×3×4 空地；找不到就退到 48~64 格外，5 秒后重试。
-7. **攻击动画**：别依赖 `handSwingProgress`；命中时把 `ATTACK_START_AGE` 写成 `this.age`，渲染端按 `age + tickDelta` 插值。
-8. **刷怪蛋模型**：不能写 `"parent": "item/generated"`，否则按 alpha 生成挤压壳、忽略 `elements`。
-9. **mixin 配置**：Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**；手写 `"refmap"` 反而报错。
-10. **近战抢目标**：`CloseMeleeGoal` 必须在 `canStart` 和 `shouldContinue` 里都卡 5 格。
-11. **刷怪蛋生成幼体（换基类前）**：`isBaby`/`getBreedingAge`/`setBreedingAge` 与 `createChild` 两条路径都要堵；现在基类是 `PathAwareEntity`，没有这些接口，别再覆写或把繁殖/幼年加回来。
-12. **反击停不下来**：换基类前 `LlamaEntity` 的 `targetSelector` 里有 `SpitRevengeGoal`，它会在清空目标后立刻锁回上次攻击者；现在虽已换 `PathAwareEntity`，`initGoals` 仍先 `goalSelector.clear` / `targetSelector.clear` 再重建，不要改回继承羊驼。
-13. **属性表要自己补**：换基类后 `MobEntity` 没有羊驼的移动/跟随/台阶/摔伤，`ModEntities` 必须补齐 `movement_speed 0.175`、`follow_range 40`、`step_height 1`、`safe_fall_distance 6`、`fall_damage_multiplier 0.5`；`initAttributes(Random)` 的旧覆盖要删掉（新基类没有这个方法）。
-14. **振动事件不是同一 tick 到达**：按距离延迟；音效补充靠 `accepts` 同 tick 标记 + `undoSupplementIfAny` 回滚。
-15. **阶段回退**：回血跨过阈值只降阶段与撤增益，不直接退出 Boss 形态；退出只走 600 tick 无目标且无暂离挑衅者，退回时保留挑衅者资格。
-16. **掉落经验固定 500**：`getXpToDrop` 直接返回 `BOSS_XP_REWARD`，非 Boss 形态也一样；要改先改 SPEC 与 README。
-17. **注视遮挡按碰撞箱算**：`isWatchedByPlayer` 每 5 tick 用 `RaycastContext.ShapeType.COLLIDER` 射线一次，玻璃、树叶也会挡住；别改成每 tick 射线，也别改成只看距离与夹角。
-18. **冒烟只证明口水能命中**：假玩家切生存、站在口水档，断言血量下降；具体伤害与穿甲数值受上限/抗性/击退影响，CI 上不稳定，仍要手工验。
-19. **版本区间与 Mixin 绑定**：`fabric.mod.json` 写 `>=1.21.1 <1.21.2`（只在 1.21.1 验证过），Mixin 为字符串描述符且 `required: true`；未验证版本会在加载期被拒，不要用「应该兼容」往宽了写。
-20. **冒烟世界必须是超平坦**：注视遮挡断言依赖 0,0 附近是空气；`run/server.properties` 不写 `level-type=minecraft:flat` 时玩家会埋在默认地形里，射线永远被挡、`GAZE` 不触发。CI 与本地要写同一份。
-21. **旧存档的羊驼标签**：`Tame`/`ChestedHorse`/`Variant`/`Strength`/`Age` 在新基类下没有对应字段，读档时会被忽略；冒烟用带这些标签的 `summon` 守住「不崩、血量仍 100」。
-22. **教室别只改 `houses.json`**：原版房屋池只按权重反复抽取，保证不了「每村 80%、最多一间」。`VillageClassroomMixin` 重定向的是 `StructurePoolBasedGenerator$StructurePoolGenerator#generatePiece` 里主池的 `getElementIndicesInRandomOrder`（`ordinal = 0`）；命中后把教室放在候选首位让原版碰撞逻辑尝试，下一轮看到 `children` 已有该元素就封顶。不要往 `json` 里追加教室元素或在命中后立刻 `markBuilt()`（教室可能放不下而白占名额）。
-23. **占位模板要小，且清空 Jigsaw 池**：教室占位最终用 `plains_small_house_1`（7×7×7）。复制 NBT 后把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 都改成 `minecraft:empty`：前者不再向外接街道，后者不再生成村民；`name`/`target`/`joint`/`final_state` 保留，室内 `(3.5, 1.0, 3.5)` 放姚永寿。**别改回大占位的 `plains_library_1`（11×10×17）**：实测 74 个普通平原村庄只有 21 间真正落下（大量命中后放不下）；换小房屋后同一批 74 村 64 间、64 次命中全部落下。自制教室也建议只保留朝街的 `building_entrance`，不放刷怪笼、不写 `pool = village/plains/streets`。
-24. **离线/旁观不是清除，死亡才是**：不要把离线/旁观玩家传给 `retainPlayers` 当成该清除——实体账本谓词只拒绝在线已死亡者（`player == null || player.isAlive()`），死亡由 `AFTER_DEATH` 调 `forgetPlayerOnDeath(uuid)` 清 `anger`/`provokers`/全部记忆与目标引用，覆盖死亡后立刻断开。离线/旁观只清实体级目标引用（`dropInvalidTarget`）并保留账本；`decayIfDue` 必须传活跃谓词冻结他们的愤怒；`clearHearing()` 不能清 `provokers`；Boss 退回要等 `hasPendingProvoker()` 的离线/旁观挑衅者返回。Carpet 假玩家的 `/kill` 直接断开、不触发玩家 `onDeath`，可用来模拟纯离线；真实死亡测试用致命 `/damage ... minecraft:generic_kill` 触发 `AFTER_DEATH`（日志 `HEARING forget`）。验收用 A17/A24/A33/A34/A38/A39。
-25. **力量 I 必须真的进近战伤害**：`tryAttack` 自定义伤害类型里不能用表值 `meleeDamage()` 作为结算伤害，必须读取 `getAttributeValue(GENERIC_ATTACK_DAMAGE)`；否则阶段 3/4 虽显示力量 I、属性面板也显示 11/13，实际命中仍是 8/10。`updateFormAttributes` 的早退比较也必须用 `getBaseValue()`，拿 `getAttributeValue()` 比较会因力量修饰每 tick 误判，把 `FORM` 调试日志刷爆。`ensureInfiniteEffect` 返回 `addStatusEffect` 的真实结果。验收用 A37 与 `fake_player_smoke.py` 的阶段 2/3 断言。
-26. **Boss 不得回退到任意最近玩家**：`nearestPlayer()` 还服务于空闲跟随/注视，不能直接改它的含义；Boss 索敌用 `nearestProvoker` / `getEligibleProvoker` / `isEligibleProvoker`。阶段 2+ 的 `YaoVibrationCallback.accepts` 不能再因 `bossForm` 直接拒绝，`dispatchSupplement` 也不能跳过 Boss，否则「发出声音」的玩家永远不会成为 Boss 可锁定目标；但 Boss 分支只能 `markProvoker`，不要写 `anger`/配对/好奇。挑衅者资格在 `clearHearing()`、离线、旁观期间都保留（仅死亡事件或关服清除）；Boss 无可用目标但有离线/旁观挑衅者时由 `hasPendingProvoker()` 暂停退回计时。验收用 A34–A36、A38、A39 与本地 R4/R5 回归。
-
-## 验证流程
-
-1. 按上文命令跑 `build`：必须 `BUILD SUCCESSFUL`，`test` 全绿（CI 跑同一条命令）。
-2. `runClient`：mixin 注入失败会在启动/进世界时报 `InvalidMixinException`。
-3. 测试命令：
+1. `.\gradlew.bat build`：必须 `BUILD SUCCESSFUL`，单测全绿（CI 跑同一条命令）。
+2. `.\gradlew.bat runClient`：Mixin 注入失败会在启动或进世界时报 `InvalidMixinException`。
+3. 测试世界常残留多只姚永寿（日志会出现多个 `[Yao#id]`），先清场再测：
 
    ```mcfunction
    /kill @e[type=hush:yao_yongshou]
@@ -162,68 +247,65 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
    /give @s hush:yao_yongshou_spawn_egg
    ```
 
-4. 按 [docs/SPEC.md 的验收用例](docs/SPEC.md#10-验收用例) 逐条回归，至少覆盖：阶段 1 听觉、24/32 格脱锁、阶段 3/4 永不脱锁、各阶段伤害与穿甲、阶段 4 随机档与增益冷却、回血降档、30 秒（600 tick）退回、刷怪蛋、同类、和平难度、创造模式近战。
-   教室另见 [SPEC §10.1](docs/SPEC.md#101-村庄教室验收)：`/place template hush:classroom` 验证模板与姚永寿 NBT；新建普通平原村庄验证 80% 与每村最多一间；僵尸/其他群系村庄不应出现。
+4. 按 [SPEC §10 验收用例](docs/SPEC.md#10-验收用例) 逐条回归，至少覆盖：阶段 1 听觉、24/32 格脱锁、阶段 3/4 永不脱锁、各阶段伤害与穿甲、阶段 4 随机档与增益冷却、回血降档、30 秒（600 tick）退回、刷怪蛋、同类、和平难度、创造模式近战。
+5. 教室另见 [SPEC §10.1](docs/SPEC.md#101-村庄教室验收)：`/place template hush:classroom` 验证模板与姚永寿 NBT；新建普通平原村庄验证 80% 与每村最多一间；僵尸/其他群系村庄不应出现。
+6. 服务端冒烟按 §3.1 跑：假玩家 23 项断言（CI 门槛 ≥19 项通过），覆盖属性表、旧羊驼 NBT、注视静止与遮挡、Boss 形态、阶段增益、开火日志、口水命中掉血、脱战回血。它只证明「口水能命中且掉血」；具体伤害/穿甲数值受血量上限、抗性、击退影响，CI 上不稳定，仍要手工验。
 
-> 测试世界里常残留多只姚永寿（日志会出现多个 `[Yao#id]`），先 `/kill` 再测。
+## 8. 文档维护
 
-## 文档维护
+- 单一事实来源：行为/数值 → SPEC；接口/ID/资源键 → API；玩家可见功能 → README；本文件只留工程约定。
+- 同改同测：改行为先改 SPEC，再改代码，最后补 `CHANGELOG.md`；改 ID/资源键同步 API 与 CHANGELOG；改用户可见功能同步 README。改 `setTarget` / `damage` / `shootAt` / `tryAttack` 时尤其要先改 SPEC。
+- 数值写常量名与当前值（如 `SONIC_RANGE`），避免出现「文档 40、代码 32」的漂移。
+- 正文用简体中文；ID、类名、方法签名、JSON 字段保持英文原文。完整维护规则见 [docs/README.md](docs/README.md)。
 
-- 行为 / 数值以 [docs/SPEC.md](docs/SPEC.md) 为唯一事实来源：先改 SPEC，再改代码，最后补 `CHANGELOG.md`；接口 / 注册 ID / 资源键同步 [docs/API.md](docs/API.md)；用户可见功能同步 `README.md` 的「玩法速览」；改 `setTarget` / `damage` / `shootAt` / `tryAttack` 时尤其要先改 SPEC。
-- 正文用简体中文；ID、类名与 JSON 字段保持英文；完整维护规则见 [docs/README.md](docs/README.md)。
+## 9. Git、PR 与 CI
 
-## 协作方式
+仓库 `hwjsldgj/MC_FirstMob`（public），`main` 受 ruleset「main」保护。用 `gh api repos/hwjsldgj/MC_FirstMob/rulesets` 查看当前规则，下表为 2026-12-20 的实际配置：
+
+| 规则 | 现状 |
+| --- | --- |
+| 删除 `main` / 强推 | 禁止 |
+| 合并方式 | 必须走 Pull Request |
+| 审查 | 0 个必需批准；必须解决全部 review 线程；未开启「最后推送需批准」；无 bypass 角色（`--admin` 也绕不过） |
+| 必需状态检查 | **已配置**：`build`（`strict_required_status_checks_policy=false`）；CI 未绿不能合，job 名不可改，否则 context 对不上 |
+| 允许的合并方式 | merge / squash / rebase（实际统一用 merge，保留提交历史） |
+| 合并后 | 自动删源分支（`delete_branch_on_merge=true`）；自动合并关闭 |
+
+> **历史实测**：2026-11-19 规则集曾开启 `require_last_push_approval`，作者 `gh pr merge` 被拒（`the base branch policy prohibits the merge`）；该选项关闭后恢复 `CLEAN`。若重新开启，需要第二个账号批准或先改规则集。
+
+标准流程（大改动一律开分支）：
+
+```powershell
+git switch -c fix/xxx                 # 分支前缀同提交前缀
+git add -A; git commit -m "fix: ..."
+# 本地 build（含单测）通过后再推
+git push -u origin fix/xxx
+gh pr create --base main              # 标题与正文用中文，写清改动/验证/未覆盖项
+# 等 PR 上的 build 检查变绿，再合并
+gh pr merge --merge --delete-branch
+git switch main; git pull
+```
+
+- `gh` 在 `C:\Program Files\GitHub CLI\gh.exe`（不在 PATH，需写全路径）；宿主进程环境缺 `APPDATA` / `LOCALAPPDATA` 时会误报未登录，先设 `$env:APPDATA='C:\Users\90579\AppData\Roaming'`、`$env:LOCALAPPDATA='C:\Users\90579\AppData\Local'`。
+- CI 工作流 `.github/workflows/build.yml`，PR 与 `main` push 触发，JDK 21，两个 job：
+  - `build`（必需检查）：JSON/语言键校验 → `./gradlew build`（含单测）→ 上传 `hush-*.jar`（排除 `-sources.jar`）；失败时上传测试报告。
+  - `smoke`：无头 `runServer` 两阶段 —— ① 用 `ci/smoke-datapack` 验证启动、Mixin、实体注册、summon；② 假玩家脚本（Carpet 1.4.147，SHA-512 校验）跑 23 项断言，`grep -c '^- PASS'` 门槛 ≥19，最后 RCON 停服。纯文档 PR 自动跳过。
+- action 按 commit SHA 固定，`runs-on: ubuntu-24.04`，由 dependabot 每周升级。
+- PR 正文至少包含：改了什么、怎么验证的、没验证什么。
+
+## 10. 提交规范
+
+- 中文提交信息，前缀 `feat:` / `fix:` / `chore:` / `docs:` / `ci:`。
+- 一次提交只做一件事；文档改动单独用 `docs:` 提交。
+- 提交前确认 `git status` 干净、`build` 通过。
+
+## 11. 协作方式
 
 - **回答精简**：先给结论与改了哪里。
 - **有歧义先问**：数值、触发条件、边界值、适用范围不要猜。
 - **启动游戏窗口前先说明**：运行 `runClient` 前用一句话说明是否需要协助，以及 **≤15 字**的启动目的。
 - **及时提交**：一轮改动实现并验证通过后立即提交。
 
-## 分支与合并（GitHub）
+## 12. 已知限制
 
-仓库 `hwjsldgj/MC_FirstMob`（public），`main` 受 ruleset「main」保护。
-用 `gh api repos/hwjsldgj/MC_FirstMob/rulesets` 查看当前规则，以下为 2026-11-19 的实际配置：
-
-| 规则 | 现状 |
-| --- | --- |
-| 删除 `main` | 禁止 |
-| 非快进推送（强推） | 禁止 |
-| 合并方式 | 必须走 Pull Request |
-| 审查 | 0 个必需批准；必须解决全部 review 线程；未开启「最后推送需批准」；无 bypass 角色 |
-| 必需状态检查 | **已配置**：`build`（`strict_required_status_checks_policy=false`）；CI 未绿不能合，job 名不可改，否则 context 对不上 |
-| 允许的合并方式 | merge / squash / rebase（实际统一用 merge，保留提交历史） |
-| 合并后删源分支 | 是（`delete_branch_on_merge=true`）；自动合并关闭 |
-
-> **历史实测**：2026-11-19 规则集曾开启 `require_last_push_approval`，作者 `gh pr merge` 被拒：
-> `the base branch policy prohibits the merge`；该选项关闭后恢复 `CLEAN`。
-> 当前 `bypass_actors` 为空、`current_user_can_bypass=never`，`--admin` 也无法绕过。
-
-标准流程：
-
-```powershell
-git switch -c fix/xxx                 # 大改动一律开分支
-git add -A; git commit -m "fix: ..."
-# 本地 build（含单测）通过后再推
-git push -u origin fix/xxx
-gh pr create --base main               # 标题与正文用中文，写清改动/验证/未覆盖项
-# 等 PR 上的 build 检查变绿，再合并
-gh pr merge --merge --delete-branch
-git switch main; git pull
-```
-
-- CI 工作流：`.github/workflows/build.yml`，PR 与 `main` push 都触发，JDK 21，两个 job：
-  - `build`（必需检查）：JSON/语言键校验 → `./gradlew build`（含单测）→ 上传 `build/libs/hush-*.jar`（排除 `-sources.jar`）；失败时上传测试报告。
-  - `smoke`：无头 `runServer`，两个阶段。① 用 `ci/smoke-datapack` 在启动后 summon 实体并打印 `HUSH_SMOKE_*` 标记，断言 Mixin 与实体注册未在加载时报错；② 标记出现后跑 `ci/fake_player_smoke.py`：下载固定 **Carpet 1.4.147**（`ci/fetch_carpet.py`，SHA-512 校验）用 `/player` 造真玩家，共 **23 项**断言（属性表、旧羊驼 NBT 忽略、注视静止与背对对照、注视遮挡、Boss 形态、阶段 2 抗性/速度无限时长、阶段 2/3/4 护甲与体型、阶段 3 力量无限时长与攻击力 11、阶段 4 增益、开火日志、口水命中掉血、脱战回血）；报告写 `build/smoke-report.txt` 并作为 artifact 上传；驱动脚本自己发 `stop`，超时由 `ci/rcon_stop.py` 兜底；只改 `docs/**` 或 `*.md` 的 PR 自动跳过该 job。
-- 本地复现冒烟：`mkdir run/smoke/datapacks` → 复制 `ci/smoke-datapack` 进去 → `python ci\fetch_carpet.py`（拉 Carpet 到 `run/mods`） → `run/eula.txt` 写 `eula=true` → `server.properties` 设 `level-name=smoke`、`enable-rcon=true`、`rcon.port=25575`、`rcon.password=hush-smoke`、`level-type=minecraft\:flat` → `$env:HUSH_DEBUG='1'` → `.\gradlew.bat runServer`；看到 `HUSH_SMOKE_DONE` 后在 `ci` 目录跑 `python fake_player_smoke.py --report ..\build\smoke-report.txt --log ..\run\logs\latest.log`（它自己停服）；只想手动看时用 `python ci\rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>`。
-- PR 正文至少包含：改了什么、怎么验证的、没验证什么。
-
-## 提交规范
-
-- 中文提交信息，前缀：`feat:` / `fix:` / `chore:` / `docs:` / `ci:`
-- 提交前确认 `git status` 干净、`build` 通过
-- 一次提交只做一件事；文档改动单独用 `docs:` 提交
-- **大改动一律走分支 + PR**：分支前缀同提交前缀，流程见上一节。
-
-## 已知限制
-
-见 README 的「已知限制」与 [docs/SPEC.md §11](docs/SPEC.md#11-已知限制)。
+见 [README 的「已知限制」](README.md#已知限制)与 [SPEC §11](docs/SPEC.md#11-已知限制)：自动化只到服务端，具体伤害/穿甲数值、血条、音效、粒子仍需手工或客户端验收；原版资源改名会表现为粉黑格或无声，CI 查不出来。

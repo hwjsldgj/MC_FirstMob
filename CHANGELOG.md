@@ -70,6 +70,9 @@
 
 ### 文档
 
+- 重排 `AGENTS.md`：改为「项目速览 → 环境 → 常用命令 → 代码结构 → 红线与踩坑 → 代码规范 → 验证 → 文档维护 → Git/PR/CI → 提交 → 协作」的阅读顺序；原「不变量」25 条与「踩过的坑」26 条重复严重，合并去重后按索敌、伤害、阶段属性、听觉、注视传送、表现资源、村庄教室七组归并，每条保留约束、原因与验收编号
+- 并入工作区根 `D:\pcl\AGENTS.md` 的宿主事实（JDK 21.0.13.0.2、`gradle_cache`、run 与 PCL 实例两套游戏目录、镜像与 `gh` 环境、隐私边界、PCL 根目录布局），删除该文件中过时内容后改为指路存根；同时修正单测 49 条 / 7 个类、冒烟 23 项断言（CI 门槛 ≥19）、提交前缀含 `ci:`、ruleset 核对日期
+- README 与 `docs/README.md` 的 AGENTS 条目改为新章节名，避免索引与实际结构脱节
 - 同步平原村庄教室：SPEC 重写 §12 并新增 §10.1 验收（G1–G7）、资源表与不变量 19/20；API 新增 `spawn` 包接口与 `VillageClassroomMixin`、资源契约 §4.5 与替换模板指南；ARCHITECTURE/COUPLING/AGENTS 更新结构、单测 45 条、Mixin 依赖与踩坑；README 增加「自然生成：平原村庄教室」并更新已知限制
 - SPEC：修正阶段 1「停在 8 格」的描述（实际由 `ProjectileAttackGoal` 决定，8 格只在阶段 2~4 生效）
 - API：删除已移除的 `resolveLockTarget` / `isLockMode` 条目，更新 `DEBUG` 说明
