@@ -20,7 +20,7 @@ com.example.hush
 │   ├── SonicCycle           声波蓄力/间隔节拍（Boss 与阶段 1 各一个实例）
 │   └── AttackBand           距离 → 攻击档（近战/口水/随机/声波/只追）
 ├── hearing/                 听觉与愤怒
-│   └── AngerLedger          每个玩家的愤怒、配对窗口、限频、衰减与无效玩家清理（无 Minecraft 类型）
+│   └── AngerLedger          每个玩家的愤怒、挑衅者资格、配对窗口、限频、衰减与无效玩家清理（无 Minecraft 类型）
 ├── entity/
 │   ├── YaoYongshouEntity    编排：状态、AI 装配、战斗流程
 │   ├── YaoYongshouSpitEntity 口水（自有实体类型 hush:yao_spit）
@@ -42,7 +42,7 @@ com.example.hush
 | 状态 | 持有者 | 说明 |
 | --- | --- | --- |
 | `bossForm` / `bossFormDormant` / `phase` | 实体 | 形态与阶段，服务端计算；NBT 只存前两个，阶段读档重算 |
-| 愤怒、音效配对、限频 | `AngerLedger` | 有单测；实体每服务端 tick 清理离线、死亡、旁观玩家的 anger 与全部听觉记忆，避免复活继承旧仇恨 |
+| 愤怒、挑衅者资格、音效配对、限频 | `AngerLedger` | 有单测；实体每服务端 tick 清理离线、死亡、旁观玩家的 anger、provokers 与全部听觉记忆，并清掉指向失效玩家的当前目标/反击/声波/硬锁；阶段 2+ 只听声音登记挑衅者、不积怒 |
 | 声波节拍 | `SonicCycle` | 实体持有两个实例（Boss 阶段 / 阶段 1 各一个）；蓄力与开炮音效仍由实体触发，节拍本身有单测 |
 | 好奇视线 | 实体 | `curiousPos` / `curiousUntil`，读档重置（见 SPEC 已知限制） |
 | 粒子表现 | `EntityParticles` | 只读实体状态，不回写 |
@@ -62,6 +62,7 @@ com.example.hush
 | 六 | 口水去掉 `LlamaSpitEntity` 继承，抄写原版弹道与渲染 | 未开始 | 需要游戏内验证弹道与命中，先注册自有类型（已完成） |
 | 七 | 战斗相关硬编码数值并入 `CombatProfile` | 已完成 | 单测 39 条；听觉/空闲/传送常数属于各自域，保留在实体 |
 | 八 | 平原村庄教室（占位模板 + Mixin 村庄级概率/封顶） | 已完成 | 单元测试 45 条（随后死亡清仇恨补至 46 条）；开发服务端 `/place template hush:classroom` 验证实体 NBT；自然村庄采样见 CHANGELOG |
+| 九 | 死亡/离线清仇恨、阶段 2/3 增益实效化、挑衅者索敌规则 | 已完成 | 单元测试 48 条；开发服务端 51 项断言（增益数值、真实近战 11 点、无端不索敌、离线重连清账与重新挑衅）；假玩家冒烟 23 项 |
 
 ## 5. 不做的事
 
@@ -73,8 +74,8 @@ com.example.hush
 
 | 层 | 自动覆盖 | 覆盖不到 |
 | --- | --- | --- |
-| JUnit（46 条） | `CombatProfile` 10、`AngerLedger` 13、`GazeWatch` 5、`SonicCycle` 5、`AttackBand` 6、`TeleportSearch` 1、`ClassroomPolicy` 6 | 任何 Minecraft 类型；世界边界内外的真实传送；Mixin 与原版 Jigsaw 放置、特定种子的自然村庄频率；实体 tick 对死亡玩家的清理条件 |
+| JUnit（48 条） | `CombatProfile` 10、`AngerLedger` 15、`GazeWatch` 5、`SonicCycle` 5、`AttackBand` 6、`TeleportSearch` 1、`ClassroomPolicy` 6 | 任何 Minecraft 类型；世界边界内外的真实传送；Mixin 与原版 Jigsaw 放置、特定种子的自然村庄频率；实体 tick 对死亡/离线玩家的清理条件与挑衅者选目标 |
 | `smoke` 数据包 | 启动、Mixin 应用、实体注册、summon、口水实体 | 客户端 |
-| `smoke` 假玩家（19 项） | 属性表（血量/移速/跟随）、旧羊驼 NBT 忽略、注视冻结日志与背对对照、注视遮挡（墙后不算、拆墙恢复）、注视静止、Boss 形态、阶段 2/3/4 护甲与体型、阶段 4 增益、开火日志、口水命中生存玩家（掉血）、脱战回血 | 具体伤害/穿甲数值、血条/音效/粒子 |
+| `smoke` 假玩家（23 项） | 属性表（血量/移速/跟随）、旧羊驼 NBT 忽略、注视冻结日志与背对对照、注视遮挡（墙后不算、拆墙恢复）、注视静止、Boss 形态、阶段 2/3/4 护甲与体型、阶段 2 抗性/速度无限时长、阶段 3 力量无限时长与攻击力 11、阶段 4 增益、开火日志、口水命中生存玩家（掉血）、脱战回血 | 具体伤害/穿甲数值、真实近战 11 点、无端路人不索敌、离线重连、血条/音效/粒子 |
 
 当前 `YaoYongshouEntity` 只做编排，具体行数随改动变化，不写死。冒烟只能证明口水命中并掉血；血量上限、抗性、击退会影响具体数字，穿甲数值仍要手工验（生存玩家 20 护甲下，有穿甲应掉 ≈4.4，无穿甲 ≈1.2）。

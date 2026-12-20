@@ -24,7 +24,7 @@ Minecraft **1.21.1 Fabric** 模组「肃静」（`hush`），新增生物「姚�
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 .\gradlew.bat build     # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test      # 纯逻辑单测 46 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
+.\gradlew.bat test      # 纯逻辑单测 48 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
 .\gradlew.bat runClient # 开发客户端，日志 run/logs/latest.log
 ```
 
@@ -44,7 +44,7 @@ src/main/java/com/example/hush
 │   ├── TeleportSearch.java         # 传送落点搜索（3×3×4 空地 + 世界边界），有单测
 │   └── goal                        # 6 个 AI 目标，各自一个文件
 ├── hearing
-│   └── AngerLedger.java            # 愤怒 / 配对窗口 / 限频 / 衰减（纯逻辑，有单测）
+│   └── AngerLedger.java            # 愤怒 / 挑衅者资格 / 配对窗口 / 限频 / 衰减（纯逻辑，有单测）
 ├── visual
 │   ├── BossBarView.java            # Boss 血条：追踪 / 节流 / 狂暴配色
 │   └── EntityParticles.java        # 变身、狂怒、拖尾、扬尘粒子（只表现）
@@ -71,7 +71,7 @@ src/test/java/com/example/hush
 │   ├── SonicCycleTest.java         # 声波蓄力/间隔节拍（5）
 │   └── AttackBandTest.java         # 距离 → 攻击档查表（6）
 ├── hearing
-│   └── AngerLedgerTest.java        # 愤怒、配对窗口、限频、衰减、死亡/无效玩家清理的 JUnit 用例（13）
+│   └── AngerLedgerTest.java        # 愤怒、挑衅者资格、配对窗口、限频、衰减、死亡/无效玩家清理的 JUnit 用例（15）
 ├── spawn
 │   └── ClassroomPolicyTest.java    # 80/100 概率边界、只掷一次、建成后不再提供（6）
 └── entity
@@ -89,7 +89,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 2. 同类永不被 `setTarget` 接受，口水永不伤害同类。
 3. 阶段 1 的远程手段只由愤怒档位决定：警觉吐口水，100 激怒只在 17~24 格放声波；6~16 格仍吐口水。
 4. 近战距离内不生成口水（所有阶段 ≤5 格）；声波蓄力开始后必须先打完这一发。
-5. 阶段 2+ 完全不听声音；阶段 2 超 32 格脱锁，阶段 3/4 永不脱锁。
+5. 阶段 2+ 不因声音积累愤怒、好奇或声波，但会把被听到的发声者登记为挑衅者；只在挑衅者中索敌，阶段 2 超 32 格脱锁，阶段 3/4 永不因距离脱锁，无挑衅者不索敌。
 6. 阶段 4 的 >16~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
 7. 没有幼年、繁殖、骑乘与箱子：基类是 `PathAwareEntity`，`isBaby()` 恒 false，`interactMob` 返回 `PASS`。
 8. 音效事件必须用 `{"type": "event"}` 转发原版事件。
@@ -97,7 +97,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 10. 口水与近战的伤害类型必须 `scaling: never`；声波用 `minecraft:sonic_boom`。
 11. 反击计数只在 `shootAt` / `tryAttack` 命中时扣减。
 12. Boss 形态退回只在连续 600 tick 无目标时发生；退回后血量仍 <80% 时必须重新获得目标才再次变身（`bossFormDormant`）。
-13. 护甲每 tick 按阶段重算：5/10/15/20，韧性恒 0；攻击力同步为阶段近战总伤害。
+13. 护甲每 tick 按阶段重算：5/10/15/20，韧性恒 0；`Attack Damage` 属性基础值同步为阶段基础近战 5/8/8/10，实际命中读取最终属性值（力量 I 在阶段 3/4 实际 +3 → 11/13）；阶段重算必须比较基础值，不能比较被状态效果修饰的最终值。
 14. 脱战回血只在玩家 200 tick 未造成伤害且未满血时挂生命恢复 I；满血或被再次打中立即移除。
 15. 听觉只有一个愤怒入口：振动是主来源，音效只补"同一动作没有 GameEvent"的声音（2 tick 配对）。
 16. 愤怒每玩家独立 0~100、每 20 tick -1；`<30` 冷静、`30~99` 警觉、`100` 激怒；声波进入 100、退出 `<90`。
@@ -108,7 +108,8 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 21. 空闲传送落点的 3×3 足迹必须完整位于 `WorldBorder` 内；越界跳过，近点/fallback 都无解时留在原位并在 100 tick 后重试。
 22. 平原村庄教室只在普通平原村庄的 `minecraft:village/plains/houses` 主池插入：`ClassroomPolicy.CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`，每个村庄只掷一次；命中后最多建成一间（确认教室已进入 `children` 后不再提供）。不要改成覆盖 `houses.json` 或按权重/槽位重复抽取，那会破坏 80% 与每村最多一间。
 23. `data/hush/structure/classroom.nbt` 当前是占位（原版 `plains_small_house_1` 复制件，两个 Jigsaw 的池置为 `minecraft:empty`，室内加姚永寿实体）；实体 NBT 必须保留 `id = hush:yao_yongshou`、`CustomName = {"text":"姚永寿"}`、`PersistenceRequired:1b`、无 `UUID`、不用刷怪笼。用户自制教室直接覆盖该文件，别改代码里的模板 ID。
-24. 玩家死亡、离线或旁观后不得保留其愤怒：`YaoYongshouEntity` 每服务端 tick 调用 `AngerLedger.retainPlayers`，只保留在线、存活且非旁观的玩家；被移除者的 `anger` 与 `lastGameEvent`/`lastSupplement`/`lastWalk`/`lastJump`/`lastHurt` 一并清除，复活后不会恢复旧愤怒。不要退回「只在每 20 tick 衰减时按玩家存在清理」，那会让死亡玩家的旧愤怒被复活后的同一 UUID 继承。
+24. 玩家死亡、离线或旁观后不得保留其愤怒或挑衅者资格：`YaoYongshouEntity` 每服务端 tick 调用 `AngerLedger.retainPlayers`，只保留在线、存活且非旁观的玩家；被移除者的 `anger`、`provokers` 与 `lastGameEvent`/`lastSupplement`/`lastWalk`/`lastJump`/`lastHurt` 一并清除，同时清掉指向失效玩家的当前目标、反击/攻击者、`sonicTarget`、阶段 3/4 `lockTarget` 并停止寻路；重连或复活后不会恢复旧仇恨。不要退回「只在每 20 tick 衰减时按玩家存在清理」。
+25. 未攻击过姚永寿且未发出被它听到声音的玩家不得被索敌：阶段 1 只由愤怒/受击反击产生目标；阶段 2+ 的 `resolveBossTarget` 只能从 `ledger.isProvoker(uuid)` 的玩家中选（`nearestProvoker` / `getEligibleProvoker`），不得回退到任意 `nearestPlayer()`。挑衅者资格不随愤怒衰减，只在无效玩家清理或 `clearHearing()`（退出 Boss）时清掉；Boss 听声只登记资格，不加愤怒/好奇。阶段 3/4 的近战实际伤害必须读取最终 `GENERIC_ATTACK_DAMAGE` 属性（含力量 I 的 +3），不能直接拿 `CombatProfile.meleeDamage`；阶段属性重算必须比较基础值，不能比较被力量修饰的最终值。
 
 完整的判定条件、阈值与验收用例见 [docs/SPEC.md](docs/SPEC.md)。
 
@@ -145,7 +146,9 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 21. **旧存档的羊驼标签**：`Tame`/`ChestedHorse`/`Variant`/`Strength`/`Age` 在新基类下没有对应字段，读档时会被忽略；冒烟用带这些标签的 `summon` 守住「不崩、血量仍 100」。
 22. **教室别只改 `houses.json`**：原版房屋池只按权重反复抽取，保证不了「每村 80%、最多一间」。`VillageClassroomMixin` 重定向的是 `StructurePoolBasedGenerator$StructurePoolGenerator#generatePiece` 里主池的 `getElementIndicesInRandomOrder`（`ordinal = 0`）；命中后把教室放在候选首位让原版碰撞逻辑尝试，下一轮看到 `children` 已有该元素就封顶。不要往 `json` 里追加教室元素或在命中后立刻 `markBuilt()`（教室可能放不下而白占名额）。
 23. **占位模板要小，且清空 Jigsaw 池**：教室占位最终用 `plains_small_house_1`（7×7×7）。复制 NBT 后把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 都改成 `minecraft:empty`：前者不再向外接街道，后者不再生成村民；`name`/`target`/`joint`/`final_state` 保留，室内 `(3.5, 1.0, 3.5)` 放姚永寿。**别改回大占位的 `plains_library_1`（11×10×17）**：实测 74 个普通平原村庄只有 21 间真正落下（大量命中后放不下）；换小房屋后同一批 74 村 64 间、64 次命中全部落下。自制教室也建议只保留朝街的 `building_entrance`，不放刷怪笼、不写 `pool = village/plains/streets`。
-24. **死亡必须清空该玩家全部听觉状态**：`AngerLedger.retainPlayers` 除 `anger` 外，还要清 `lastGameEvent`、`lastSupplement`、`lastWalk`、`lastJump`、`lastHurt`。只删愤怒不清记忆，复活后第一声会被旧限频/配对记录吞掉；只在衰减时清或只按「玩家存在」保留，则死亡后到衰减前（或死亡瞬间复活时）旧愤怒会恢复。验收用 A33：激怒后击杀、复活回 20 格内无声波/无新愤怒，新噪音才重新累计。
+24. **死亡/离线必须清空该玩家全部仇恨状态**：`AngerLedger.retainPlayers` 除 `anger` 外，还要清 `provokers`、`lastGameEvent`、`lastSupplement`、`lastWalk`、`lastJump`、`lastHurt`；实体层还要清当前目标、`revengeMode`/攻击者、`sonicTarget`、`lockTarget`。只删账本不清目标引用，离线/死亡玩家的旧实体引用会残留到反击超时或被 Boss「最近玩家」回退重新选中；只在衰减时清也不够。验收用 A24/A33/A34。
+25. **力量 I 必须真的进近战伤害**：`tryAttack` 自定义伤害类型里不能用表值 `meleeDamage()` 作为结算伤害，必须读取 `getAttributeValue(GENERIC_ATTACK_DAMAGE)`；否则阶段 3/4 虽显示力量 I、属性面板也显示 11/13，实际命中仍是 8/10。`updateFormAttributes` 的早退比较也必须用 `getBaseValue()`，拿 `getAttributeValue()` 比较会因力量修饰每 tick 误判，把 `FORM` 调试日志刷爆。`ensureInfiniteEffect` 返回 `addStatusEffect` 的真实结果。验收用 A37 与 `fake_player_smoke.py` 的阶段 2/3 断言。
+26. **Boss 不得回退到任意最近玩家**：`nearestPlayer()` 还服务于空闲跟随/注视，不能直接改它的含义；Boss 索敌用 `nearestProvoker` / `getEligibleProvoker` / `isEligibleProvoker`。阶段 2+ 的 `YaoVibrationCallback.accepts` 不能再因 `bossForm` 直接拒绝，`dispatchSupplement` 也不能跳过 Boss，否则「发出声音」的玩家永远不会成为 Boss 可锁定目标；但 Boss 分支只能 `markProvoker`，不要写 `anger`/配对/好奇。`clearHearing()` 会清挑衅者资格（退出 Boss 即重置），离线/死亡/旁观由每 tick `retainPlayers` 清。验收用 A34–A36 与本地 R4 回归。
 
 ## 验证流程
 
@@ -210,7 +213,7 @@ git switch main; git pull
 
 - CI 工作流：`.github/workflows/build.yml`，PR 与 `main` push 都触发，JDK 21，两个 job：
   - `build`（必需检查）：JSON/语言键校验 → `./gradlew build`（含单测）→ 上传 `build/libs/hush-*.jar`（排除 `-sources.jar`）；失败时上传测试报告。
-  - `smoke`：无头 `runServer`，两个阶段。① 用 `ci/smoke-datapack` 在启动后 summon 实体并打印 `HUSH_SMOKE_*` 标记，断言 Mixin 与实体注册未在加载时报错；② 标记出现后跑 `ci/fake_player_smoke.py`：下载固定 **Carpet 1.4.147**（`ci/fetch_carpet.py`，SHA-512 校验）用 `/player` 造真玩家，共 **19 项**断言（属性表、旧羊驼 NBT 忽略、注视静止与背对对照、注视遮挡、Boss 形态、阶段 2/3/4 护甲与体型、阶段 4 增益、开火日志、口水命中掉血、脱战回血）；报告写 `build/smoke-report.txt` 并作为 artifact 上传；驱动脚本自己发 `stop`，超时由 `ci/rcon_stop.py` 兜底；只改 `docs/**` 或 `*.md` 的 PR 自动跳过该 job。
+  - `smoke`：无头 `runServer`，两个阶段。① 用 `ci/smoke-datapack` 在启动后 summon 实体并打印 `HUSH_SMOKE_*` 标记，断言 Mixin 与实体注册未在加载时报错；② 标记出现后跑 `ci/fake_player_smoke.py`：下载固定 **Carpet 1.4.147**（`ci/fetch_carpet.py`，SHA-512 校验）用 `/player` 造真玩家，共 **23 项**断言（属性表、旧羊驼 NBT 忽略、注视静止与背对对照、注视遮挡、Boss 形态、阶段 2 抗性/速度无限时长、阶段 2/3/4 护甲与体型、阶段 3 力量无限时长与攻击力 11、阶段 4 增益、开火日志、口水命中掉血、脱战回血）；报告写 `build/smoke-report.txt` 并作为 artifact 上传；驱动脚本自己发 `stop`，超时由 `ci/rcon_stop.py` 兜底；只改 `docs/**` 或 `*.md` 的 PR 自动跳过该 job。
 - 本地复现冒烟：`mkdir run/smoke/datapacks` → 复制 `ci/smoke-datapack` 进去 → `python ci\fetch_carpet.py`（拉 Carpet 到 `run/mods`） → `run/eula.txt` 写 `eula=true` → `server.properties` 设 `level-name=smoke`、`enable-rcon=true`、`rcon.port=25575`、`rcon.password=hush-smoke`、`level-type=minecraft\:flat` → `$env:HUSH_DEBUG='1'` → `.\gradlew.bat runServer`；看到 `HUSH_SMOKE_DONE` 后在 `ci` 目录跑 `python fake_player_smoke.py --report ..\build\smoke-report.txt --log ..\run\logs\latest.log`（它自己停服）；只想手动看时用 `python ci\rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>`。
 - PR 正文至少包含：改了什么、怎么验证的、没验证什么。
 

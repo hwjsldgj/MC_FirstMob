@@ -79,11 +79,11 @@ public class Hush implements ModInitializer {
 
 | 方法 | 契约 |
 | --- | --- |
-| `tick()` | 服务端推进振动；每 tick 计算阶段、护甲、增益、Boss 血条；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat` |
+| `tick()` | 服务端推进振动；每 tick 计算阶段、护甲、增益、Boss 血条，并清理离线/死亡/旁观玩家的愤怒、挑衅者资格与指向他们的目标/反击/声波/硬锁；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat` |
 | `setTarget` | 拒绝同类；锁定新目标瞬间在射程内补一发口水 |
-| `damage` | 结算成功后刷新脱战计时；阶段 1 接管反击，阶段 3/4 记忆攻击者 |
+| `damage` | 结算成功后刷新脱战计时并把玩家攻击者登记为挑衅者；阶段 1 接管反击，阶段 3/4 记忆攻击者，阶段 2 只登记资格后按最近挑衅者选目标 |
 | `shootAt` | `RangedAttackMob` 实现，`ProjectileAttackGoal` 调用；客户端/5 格内不发射；阶段 1 的 17~24 格由声波接管 |
-| `tryAttack` | 用 `hush:yao_melee` + 阶段穿甲结算；挥击动画与尘柱按挥击触发；命中后向上顶 0.4 |
+| `tryAttack` | 用 `hush:yao_melee` + 阶段穿甲结算；总伤害读取最终 `GENERIC_ATTACK_DAMAGE`（基础 8/10 + 常驻力量 I 3 → 阶段 3/4 实际 11/13）；挥击动画与尘柱按挥击触发；命中后向上顶 0.4 |
 | `interactMob` | 拒绝喂食/驯服/上鞍等交互（返回 `PASS`）；不继承羊驼，因此没有幼年、繁殖、骑乘与箱子，旧存档里的 `Tame`/`Variant` 等标签会被忽略 |
 | `getXpToDrop` | 500 |
 | `getAttackAnimationProgress(float)` | 0 = 待机，0~1 = 挥击进度，按渲染端 age 插值 |
@@ -96,22 +96,22 @@ public class Hush implements ModInitializer {
 | `updateFormState()` | 按血量进入 Boss 形态、计算阶段、重算护甲/攻击、维护增益、触发阶段 4 事件 |
 | `combatPhaseFor(float)` | 委托 `CombatProfile.phaseFor`：非 Boss 恒为 1；Boss 形态 `r≥60%→2`、`r>30%→3`、否则 4 |
 | `updateBossCombat(long)` | 阶段 2+：解析目标、按追停距离走位、按距离选择近战/口水/声波/随机档 |
-| `resolveBossTarget()` | 阶段 3/4 优先上次攻击者，其次当前/最近；阶段 2 超 32 格返回 null |
+| `resolveBossTarget()` | 只在挑衅者中选目标：阶段 3/4 优先上次攻击者，其次当前/最近挑衅者；阶段 2 选当前/最近挑衅者，超 32 格返回 null；无挑衅者返回 null |
 | `updateBossSonic(PlayerEntity)` | 蓄力 34 tick、循环 160 tick，按阶段伤害开炮 |
 | `updateMovementSpeed()` | 空闲 III；阶段 1 追逐 I；阶段 2+ 追逐 II；阶段 4 >64 格追逐 III |
 | `updateBossFormRevert()` | 连续 600 tick 无目标退回普通形态 |
 | `updatePhase4Trigger(float)` | 从 >30% 跌破 ≤30% 时触发 3 分钟增益，冷却 1200 tick |
 | `isWatchedByPlayer()` | 非 Boss 形态下，32 格内有存活、非旁观玩家的视线夹角 ≤60° 且中间无方块碰撞箱遮挡时为 `true`；不依赖 Minecraft 几何的部分由 `GazeWatch` 计算 |
 | `shouldStandStill()` | 非 Boss、**无目标**且被注视时为 `true`（战斗中不生效）；否则仅在无目标且与玩家距离 16~32 格时为 `true` |
-| `meleeDamage()` / `meleePiercing()` / `spitDamage()` / `spitPiercing()` / `spitKnockback()` / `sonicDamage()` | 阶段数值档案：委托 `com.example.hush.combat.CombatProfile`（纯数值表，不依赖 Minecraft 类，由 `CombatProfileTest` 覆盖） |
+| `meleeDamage()` / `meleePiercing()` / `spitDamage()` / `spitPiercing()` / `spitKnockback()` / `sonicDamage()` | 阶段数值档案：委托 `com.example.hush.combat.CombatProfile`（纯数值表，不依赖 Minecraft 类，由 `CombatProfileTest` 覆盖）；`meleeDamage()` 是写入属性的基础近战，实际命中另叠状态效果 |
 | `chaseStopRangeSquared()` | 追停距离：8 / 16 / 16 / 32；其余距离档由 `AttackBand` / `CombatProfile` 提供 |
 
 阶段 1 保留：`hearVibrationFrom` / `hearSupplement` / `triggerCuriosity` / `updateAngerBehavior` / `updateSonicMode` / 反击计数。
-阶段 2+ 忽略声音。
+阶段 2+ 不因声音增加愤怒、好奇或声波，但 `hearVibrationFrom` / `hearSupplement` 仍把被听到的发声者记为挑衅者；玩家攻击在 `damage` 中同样标记。`nearestProvoker()` / `getEligibleProvoker()` / `isEligibleProvoker()` 负责阶段 2+ 的资格过滤；`nearestPlayer()` 只供空闲跟随/注视使用，不得用于 Boss 索敌。
 
 #### 调试接口
 
-私有常量 `DEBUG` 默认关闭，排查时用系统属性 `-Dhush.debug=true` 打开；格式 `[Yao#<id>] <事件>`，事件含 `TRIGGER`、`SHOOT`、`SONIC enter/exit`、`BOSS form enter/exit`、`FORM`、`PHASE4 buff`、`MELEE`、`REGEN`。
+私有常量 `DEBUG` 默认关闭，排查时用系统属性 `-Dhush.debug=true` 打开；格式 `[Yao#<id>] <事件>`，事件含 `TRIGGER`、`SHOOT`、`SONIC enter/exit`、`BOSS form enter/exit`、`FORM`、`PHASE4 buff`、`MELEE`、`REGEN`、`PROVOKE sound vibration/attack`、`HEARING forget`、`HATE clear invalid ...`。
 
 ### 3.3 `YaoYongshouSpitEntity`
 
@@ -141,6 +141,7 @@ public class Hush implements ModInitializer {
 | `ModItems` | `YAO_YONGSHOU_SPAWN_EGG`、`register()` | 刷怪蛋 |
 | `ModSounds` | 6 个 `SoundEvent`、`register()` | 音效事件 |
 | `CombatProfile` | 阶段阈值、护甲、伤害/穿甲/击退、距离分段与战斗节奏（口水冷却、反击、脱战回血、变身退回、阶段 4 增益）的常量与查表方法 | 纯 Java、不依赖 Minecraft；战斗数值的单一来源，由 `CombatProfileTest` 覆盖 |
+| `AngerLedger` | `anger` / `addAnger` / `setAnger`、`markProvoker` / `isProvoker`、`retainPlayers(Predicate<UUID>) -> int`、`decayIfDue`、`clearHearing`、`markEventHeard` / `markSupplement` / `rollbackSupplement`、`allowMinorNoise` | 纯 Java 的每玩家愤怒、挑衅者资格、配对与限频记忆。`addAnger`/`setAnger` 自动登记挑衅者；`retainPlayers` 同时清除无效玩家的 anger、provokers 与全部记忆并返回移除条目数；`clearHearing` 清空全部听觉状态；由 `AngerLedgerTest` 覆盖 |
 | `GazeWatch` | `isWatching(dx, dy, dz, lx, ly, lz, distance)`、`MAX_ANGLE_DEGREES = 60`、`MAX_RANGE = 32` | 纯几何的「玩家是否注视目标」判定，不依赖 Minecraft；由 `GazeWatchTest` 覆盖 |
 | `SonicCycle` | `CHARGE_TICKS = 34`、`INTERVAL_TICKS = 160`、`tick()`（返回本 tick 是否开炮）、`isIdle()`、`isCharging()`、`reset()` | 声波蓄力/间隔节拍；实体持有两个实例（Boss 阶段 / 阶段 1）；由 `SonicCycleTest` 覆盖 |
 | `AttackBand` | `forDistance(phase, distanceSquared)` → `MELEE` / `SPIT` / `RANDOM` / `SONIC` / `CHASE_ONLY` | 距离→攻击档的查表（顺序即优先级，覆盖 `(5,16]` / `(16,24]` / `(24,64]` 等连续区间）；由 `AttackBandTest` 覆盖 |
