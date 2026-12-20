@@ -24,6 +24,7 @@
 
 ### 调整
 
+- 模组显示名称统一为「肃静（Hush）」：`fabric.mod.json` 的 `name` 与 README 标题去掉「· 姚永寿」副标题，`docs/API.md` 补英文名 `Hush`；生物名「姚永寿」、实体/物品/资源 ID、Mod ID `hush` 与 Java 包名保持不变
 - 注视静止加方块遮挡：玩家眼睛到实体眼睛中间有方块碰撞箱时不算注视（隔墙不再让它停下）；判定改为每 5 tick 采样一次，最多 0.25 秒延迟
 
 - 许可协议由 CC0-1.0 改为「保留全部权利」（All Rights Reserved）：开发阶段不授予任何使用许可，正式发布后再公布正式协议；`fabric.mod.json` 的 `license` 同步为 `All-Rights-Reserved`

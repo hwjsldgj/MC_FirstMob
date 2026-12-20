@@ -1,4 +1,4 @@
-# 肃静（Hush）· 姚永寿
+# 肃静（Hush）
 
 [![build](https://github.com/hwjsldgj/MC_FirstMob/actions/workflows/build.yml/badge.svg)](https://github.com/hwjsldgj/MC_FirstMob/actions/workflows/build.yml)
 

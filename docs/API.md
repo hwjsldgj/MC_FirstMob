@@ -9,6 +9,7 @@
 | --- | --- |
 | Mod ID | `hush` |
 | 中文名 | 肃静 |
+| 英文名 | Hush |
 | Maven 坐标 | `com.example.hush:hush`（版本取自 `gradle.properties` 的 `version`） |
 | 入口类（main） | `com.example.hush.Hush` |
 | 入口类（client） | `com.example.hush.client.HushClient` |
