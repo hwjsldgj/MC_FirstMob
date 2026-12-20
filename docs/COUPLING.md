@@ -51,8 +51,8 @@
 | `playSound(Lnet/minecraft/sound/SoundEvent;FF)V` 描述符变化 | 同上 | 编译期失败（`@Inject` 找不到方法） |
 | 羊驼行为调整（商队、繁殖、骑乘） | 版本升级 | 阶段五换基类后这些接口随羊驼一起消失；仍保留 `goalSelector` 清空，并让 `interactMob` 返回 `PASS` |
 | `Vibrations` 接口调整 | 版本升级 | 仅 `YaoVibrationCallback` 一处实现 |
-| 版本区间只写验证范围（`minecraft >=1.21.1 <1.21.2`），`fabric-api` 无上界 | 玩家装到 1.21.2+ 时会被拒载 | 已缓解：加载期直接拒绝，不会装上去才崩；`fabric-api` 仍靠下界 |
-| 客户端资源复用原版（zombie 贴图、`EntityModelLayers.ZOMBIE`、llama/warden 音效事件） | 原版改名或改路径 | 未缓解：资源校验只查 JSON 语法与语言键，不查原版资源存在性；失效表现为粉黑格/无声 |
+| 版本区间只写验证范围（`minecraft >=1.21.1 <1.21.2`），`fabric-api` 无上界 | 玩家装到 1.21.2+ 时会被拒载 | 已缓解：元数据先拒载，不会装上去才崩；`fabric-api` 仍靠下界 |
+| 客户端资源复用原版（zombie 贴图、`EntityModelLayers.ZOMBIE`、llama/warden 音效事件） | 原版改名或改路径 | 未缓解：CI 的 JSON/语言键校验不查原版资源存在性；失效表现为粉黑格/无声 |
 | `applyArmorToDamage` 全局注入 | 与其他修改护甲或包装 `DamageSource` 的模组共存 | 未缓解：无兼容性测试；叠加顺序与双重扣加只在运行期体现，不报错只算错 |
 | `StructurePoolGenerator#generatePiece` 内部调用顺序变化 | 原版 Jigsaw 重构或升级版本 | 未缓解：`ordinal = 0` 依赖主池 `getElementIndicesInRandomOrder` 是第一个调用；`required: true` 与 `defaultRequire: 1` 会让找不到注入点直接失败，但语义变化（改顺序）未必能被自动发现 |
 
