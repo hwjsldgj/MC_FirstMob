@@ -112,3 +112,26 @@ python ci\rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
 | `gh pr merge` 被 ruleset 拒 | 分支保护要求第二人批准 | 见 §6 的实测记录，不要关规则集凑合 |
 
 排查完仍不明确的，把失败的任务名 + 关键报错行 + `git status --short` 一起贴出来，不要贴整份日志。
+
+## 10. 发版与发布说明
+
+开发期只写 `changelog.d/` 片段，`CHANGELOG.md` 由脚本生成，平时不读也不手改。
+
+```powershell
+cd D:\pcl\FirstMob
+python ci\changelog.py new docs "改了什么"        # 一条改动一个片段
+python ci\changelog.py notes                       # 预览（可 --out build\release-notes.md）
+python ci\changelog.py release --version 0.1.0 --write   # 冻结进 CHANGELOG，并清空片段
+```
+
+发布同一份说明到 tag 与 Release：
+
+```powershell
+git tag -a v0.1.0 -F build\release-notes.md
+git push origin v0.1.0
+gh release create v0.1.0 --title "0.1.0" --notes-file build\release-notes.md
+```
+
+- 片段命名 `YYYY-MM-DD-<kind>-<序号>.md`，`kind` 取 `added` / `fixed` / `changed` / `engineering` / `docs`；正文只写 `- ` 条目，见 [changelog.d/README.md](../changelog.d/README.md)。
+- `release` 不加 `--write` 只预览；写入成功后才会删除片段，失败时片段保留。
+- 破坏性变更仍需先登记 [BREAKING](BREAKING.md)，Release 不能替代仓库内记录。

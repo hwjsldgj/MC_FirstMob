@@ -9,7 +9,7 @@
 - **不擅自扩大范围**：只改本次任务需要的文件；无关问题先报告，不顺手重构。
 - **启动游戏前说明**：跑 `runClient` 前一句话说明是否需要协助，目的 **≤15 字**。
 
-提交前四项自检（缺一项不提交）：`build` 过且单测未减少（当前 49）· `git status` 只含本次文件 · `CHANGELOG` 的「未发布」已补 · PR 正文写了「没验证什么」。
+提交前四项自检（缺一项不提交）：`build` 过且单测未减少（当前 49）· `git status` 只含本次文件 · 已补 `changelog.d/` 片段（不读也不改 `CHANGELOG.md`）· PR 正文写了「没验证什么」。
 
 ## 2. 事实来源
 
@@ -39,6 +39,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 - 首次构建下载依赖需要数分钟；出现 `Downloading` 时不要中断。
 - 冒烟与 CI 复现见 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟)，单测分布见 [DEV-ENV §4](docs/DEV-ENV.md#4-常用命令)。
 - 手工验 jar：复制到 `D:\pcl\.minecraft\versions\1.21.1-Fabric 0.20.1_mod\mods\`，与 `run/` 是两套目录，不要混用。
+- 记录改动：`python ci\changelog.py new docs "改了什么"` 写一个 `changelog.d/` 片段；`python ci\changelog.py notes` 预览。发版见 [DEV-ENV §10](docs/DEV-ENV.md#10-发版与发布说明)。
 
 ## 5. 代码结构
 
@@ -94,5 +95,6 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 9. 文档维护
 
-- 改行为：先改 [SPEC](docs/SPEC.md)，再改代码，最后补 `CHANGELOG.md`；改 ID/资源键同步 [API](docs/API.md)，改用户可见功能同步 [README](README.md)。
+- 改行为：先改 [SPEC](docs/SPEC.md)，再改代码，最后补 `changelog.d/` 片段；改 ID/资源键同步 [API](docs/API.md)，改用户可见功能同步 [README](README.md)。
+- `CHANGELOG.md` 是生成物：平时不读、不手改；发版用 `python ci\changelog.py release --version X --write` 合并片段，再把同一份说明写到 tag 与 Release。
 - 新增或推翻硬约束：先写进 [PITFALLS](docs/PITFALLS.md) 并编号，再在 §6 补一行；映射表见 [docs/README §维护规则](docs/README.md#维护规则)。

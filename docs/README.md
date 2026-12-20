@@ -28,7 +28,7 @@
 ## 维护规则
 
 - **单一事实来源**：行为与数值以 SPEC 为准；接口与 ID 以 API 为准；README 只做摘要，不重复细节。
-- **同改同测**：改行为 → 先改 SPEC，再改代码，最后补 CHANGELOG；改 ID/资源键 → 同步 API 与 CHANGELOG；改用户可见功能 → 同步 README。
+- **同改同测**：改行为 → 先改 SPEC，再改代码，最后补 `changelog.d/` 片段（不读、不手改 `CHANGELOG.md`）；改 ID/资源键 → 同步 API 与片段；改用户可见功能 → 同步 README 与片段。
 - **数值引用常量名**：表格里写 `SONIC_RANGE` 这类常量名和当前值，避免出现"文档 40、代码 32"的漂移。
 - **链接可点**：文档之间用相对路径互相引用，标题锚点保持稳定（改标题时同步目录与锚点）。
 - **语言**：正文用简体中文；ID、类名、方法签名、JSON 字段保持英文原文。
@@ -38,11 +38,13 @@
 
 | 改动 | 同步到 |
 | --- | --- |
-| 行为、数值、状态机 | [SPEC](SPEC.md) + `CHANGELOG.md` |
-| 注册 ID、资源键、Java 入口 | [API](API.md) + `CHANGELOG.md` |
+| 行为、数值、状态机 | [SPEC](SPEC.md) + `changelog.d/` 片段 |
+| 注册 ID、资源键、Java 入口 | [API](API.md) + `changelog.d/` 片段 |
 | 包结构、职责划分、状态所有权 | [ARCHITECTURE](ARCHITECTURE.md) + [AGENTS §5](../AGENTS.md#5-代码结构) |
 | 新增/解除原版依赖 | [COUPLING](COUPLING.md)；真正解除时再登记 [BREAKING](BREAKING.md) |
-| 破坏性变更（存档、指令、数据包、二次开发） | [BREAKING](BREAKING.md) + `CHANGELOG.md` |
+| 破坏性变更（存档、指令、数据包、二次开发） | [BREAKING](BREAKING.md) + `changelog.d/` 片段 |
 | 用户可见玩法、已知限制 | [README](../README.md) |
 | 新增或推翻一条硬约束 | [PITFALLS](PITFALLS.md)（新编号）+ [AGENTS §6](../AGENTS.md#6-硬约束速查) |
 | 环境、命令、镜像、CI | [DEV-ENV](DEV-ENV.md) |
+
+发版时才由 `python ci/changelog.py release --version X --write` 把片段合并进 `CHANGELOG.md`，`CHANGELOG.md` 是生成物，平时不读也不改。
