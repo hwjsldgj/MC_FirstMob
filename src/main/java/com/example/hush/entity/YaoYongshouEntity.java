@@ -189,7 +189,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	private boolean strengthBuff;
 	/** 当前是否由脱战回血机制挂着生命恢复 I，用于只移除自己挂的那个效果。 */
 	private boolean outOfCombatRegen;
-	/** 阶段 3/4 的硬锁目标：优先最近一次打它的玩家，其次是最近的玩家。 */
+	/** 阶段 3/4 的硬锁目标：优先最近一次打它的挑衅者，其次是最近的挑衅者。 */
 	private UUID lockTarget;
 	/** 最后一次被玩家打中的世界时间，脱战回血判定用。 */
 	private long lastPlayerDamageTick;
@@ -406,15 +406,22 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	private void updateFormAttributes() {
 		double armor = CombatProfile.armor(this.phase);
 		double attackDamage = this.meleeDamage();
-		if (this.getAttributeValue(EntityAttributes.GENERIC_ARMOR) == armor
-				&& this.getAttributeValue(EntityAttributes.GENERIC_ARMOR_TOUGHNESS) == CombatProfile.ARMOR_TOUGHNESS
-				&& this.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE) == attackDamage) {
+		// 比较基础值：力量等状态效果会叠加到 Attack Damage 的最终值上，拿最终值比较会让阶段 3+ 每 tick 误判并刷日志
+		if (this.baseAttributeEquals(EntityAttributes.GENERIC_ARMOR, armor)
+				&& this.baseAttributeEquals(EntityAttributes.GENERIC_ARMOR_TOUGHNESS, CombatProfile.ARMOR_TOUGHNESS)
+				&& this.baseAttributeEquals(EntityAttributes.GENERIC_ATTACK_DAMAGE, attackDamage)) {
 			return;
 		}
 		this.setBaseAttribute(EntityAttributes.GENERIC_ARMOR, armor);
 		this.setBaseAttribute(EntityAttributes.GENERIC_ARMOR_TOUGHNESS, CombatProfile.ARMOR_TOUGHNESS);
 		this.setBaseAttribute(EntityAttributes.GENERIC_ATTACK_DAMAGE, attackDamage);
 		debug("FORM phase={} armor={} attack={} hp={}", this.phase, armor, attackDamage, this.getHealth());
+	}
+
+	/** 读属性基础值（不含力量/速度等状态效果修饰）；实例缺失时返回 false，让调用方重设。 */
+	private boolean baseAttributeEquals(RegistryEntry<EntityAttribute> attribute, double expected) {
+		EntityAttributeInstance instance = this.getAttributeInstance(attribute);
+		return instance != null && instance.getBaseValue() == expected;
 	}
 
 	/** Boss 阶段常驻：阶段 2+ 抗性提升 I（直到不再是 Boss），阶段 3+ 再加力量 I。 */
@@ -444,9 +451,8 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	private boolean ensureInfiniteEffect(RegistryEntry<StatusEffect> effect) {
 		StatusEffectInstance current = this.getStatusEffect(effect);
 		if (current == null) {
-			this.addStatusEffect(new StatusEffectInstance(effect, StatusEffectInstance.INFINITE, 0,
+			return this.addStatusEffect(new StatusEffectInstance(effect, StatusEffectInstance.INFINITE, 0,
 					false, false, true));
-			return true;
 		}
 		return current.getDuration() == StatusEffectInstance.INFINITE && current.getAmplifier() == 0;
 	}
@@ -481,7 +487,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	// 阶段攻击档案：伤害、穿甲、击退、距离分段
 	// ------------------------------------------------------------------
 
-	/** 近战总伤害：5 / 8 / 8 / 10（表值见 {@link CombatProfile}）。 */
+	/** 近战基础伤害（写入 Attack Damage 属性基值）：5 / 8 / 8 / 10；实际命中再叠加力量等状态效果。 */
 	private float meleeDamage() {
 		return (float) CombatProfile.meleeDamage(this.phase);
 	}
@@ -536,7 +542,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 
 
 	// ------------------------------------------------------------------
-	// Boss 阶段（2/3/4）：硬锁玩家，按阶段距离分工
+	// Boss 阶段（2/3/4）：只硬锁挑衅者，按阶段距离分工
 	// ------------------------------------------------------------------
 
 	/** Boss 阶段每 tick：解析目标、按阶段走位、按距离选择近战/口水/声波。 */
@@ -639,30 +645,65 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		return MELEE_RANGE_SQUARED;
 	}
 
-	/** Boss 阶段目标解析：阶段 3/4 优先上次攻击者，其次当前/最近玩家；阶段 2 超 32 格脱锁。 */
+	/**
+	 * Boss 阶段目标解析：只在挑衅者（攻击过或发出被听到声音的玩家）里选。
+	 * 阶段 3/4 优先上次攻击者，其次当前/最近的挑衅者；阶段 2 超 32 格脱锁。
+	 */
 	private PlayerEntity resolveBossTarget() {
 		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
 			return null;
 		}
 		if (this.phase >= 3 && this.lockTarget != null) {
-			PlayerEntity attacker = serverWorld.getPlayerByUuid(this.lockTarget);
-			if (attacker != null && attacker.isAlive() && !attacker.isSpectator()) {
+			PlayerEntity attacker = this.getEligibleProvoker(serverWorld, this.lockTarget);
+			if (attacker != null) {
 				return attacker;
 			}
 			this.lockTarget = null;
 		}
-		PlayerEntity current = this.getTarget() instanceof PlayerEntity player && player.isAlive()
-				&& !player.isSpectator() ? player : null;
+		PlayerEntity current = this.getTarget() instanceof PlayerEntity player
+				&& this.isEligibleProvoker(serverWorld, player) ? player : null;
 		double giveUp = CombatProfile.giveUpRange(this.phase);
 		double giveUpSquared = giveUp * giveUp;
 		if (current != null && this.squaredDistanceTo(current) <= giveUpSquared) {
 			return current;
 		}
-		PlayerEntity nearest = this.nearestPlayer();
+		PlayerEntity nearest = this.nearestProvoker();
 		if (nearest != null && this.squaredDistanceTo(nearest) <= giveUpSquared) {
 			return nearest;
 		}
 		return null;
+	}
+
+	/** 按 UUID 取仍在线、存活、非旁观且有过挑衅行为的玩家；其余情况返回 null。 */
+	private PlayerEntity getEligibleProvoker(ServerWorld serverWorld, UUID uuid) {
+		PlayerEntity player = serverWorld.getPlayerByUuid(uuid);
+		return player != null && this.isEligibleProvoker(serverWorld, player) ? player : null;
+	}
+
+	private boolean isEligibleProvoker(ServerWorld serverWorld, PlayerEntity player) {
+		return serverWorld.getPlayerByUuid(player.getUuid()) == player
+				&& player.isAlive() && !player.isSpectator()
+				&& this.ledger.isProvoker(player.getUuid());
+	}
+
+	/** 最近的存活挑衅者（未攻击且未发出被听到声音的玩家不算），没有则 null。 */
+	private PlayerEntity nearestProvoker() {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return null;
+		}
+		PlayerEntity nearest = null;
+		double nearestSquared = Double.MAX_VALUE;
+		for (ServerPlayerEntity player : serverWorld.getPlayers()) {
+			if (!player.isAlive() || player.isSpectator() || !this.ledger.isProvoker(player.getUuid())) {
+				continue;
+			}
+			double squared = this.squaredDistanceTo(player);
+			if (squared < nearestSquared) {
+				nearestSquared = squared;
+				nearest = player;
+			}
+		}
+		return nearest;
 	}
 
 	/** 最近的存活玩家（旁观者不算），没有则 null。 */
@@ -1003,9 +1044,6 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		Box area = player.getBoundingBox().expand(HEARING_RANGE);
 		for (YaoYongshouEntity yao : world.getEntitiesByClass(YaoYongshouEntity.class, area,
 				candidate -> candidate.squaredDistanceTo(player) <= HEARING_RANGE_SQUARED)) {
-			if (yao.bossForm) {
-				continue;
-			}
 			if (isHearingOccluded(world, from, yao.getEyePos())) {
 				continue;
 			}
@@ -1027,9 +1065,14 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.ledger.rollbackSupplement(player.getUuid(), now, SUPPLEMENT_PAIR_TICKS, ANGER_PER_LOUD_NOISE);
 	}
 
-	/** 振动通道：按事件类型分大/小噪音，并记录声源位置供好奇使用。 */
+	/**
+	 * 振动通道：按事件类型分大/小噪音，并记录声源位置供好奇使用。
+	 * Boss 阶段不加愤怒、不产生好奇，但仍把发出声音的玩家记为挑衅者，供「只索敌挑衅者」判定。
+	 */
 	private void hearVibrationFrom(PlayerEntity player, int kind, Vec3d pos) {
 		if (this.bossForm) {
+			this.ledger.markProvoker(player.getUuid());
+			debug("PROVOKE sound vibration player={} kind={}", player.getName().getString(), kind);
 			return;
 		}
 		long now = this.getWorld().getTime();
@@ -1045,9 +1088,11 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.updateAngerBehavior(now);
 	}
 
-	/** 音效补充：只处理没有 GameEvent 的声音，按大噪音计。 */
+	/** 音效补充：只处理没有 GameEvent 的声音，按大噪音计；Boss 阶段只记录挑衅者资格。 */
 	private void hearSupplement(PlayerEntity player) {
 		if (this.bossForm) {
+			this.ledger.markProvoker(player.getUuid());
+			debug("PROVOKE sound supplement player={}", player.getName().getString());
 			return;
 		}
 		long now = this.getWorld().getTime();
@@ -1100,20 +1145,50 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	}
 
 	/**
-	 * 每 tick 清掉不在线、已死亡或旁观的玩家；否则死亡玩家的愤怒会在复活（同一 UUID）后原样恢复。
-	 * 配对与限频记忆也要一起清，避免复活后的第一声被旧记录吞掉。
+	 * 每 tick 清掉不在线、已死亡或旁观的玩家：愤怒、挑衅者资格、配对与限频记忆一并清零，
+	 * 同时清掉指向这些玩家的目标、反击、声波锁定与硬锁。否则旧仇恨会在重连/复活（同一 UUID）后恢复。
 	 */
 	private void forgetInvalidPlayers() {
 		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
 			return;
 		}
-		int removed = this.ledger.retainPlayers(uuid -> {
-			PlayerEntity player = serverWorld.getPlayerByUuid(uuid);
-			return player != null && player.isAlive() && !player.isSpectator();
-		});
+		int removed = this.ledger.retainPlayers(uuid -> isValidPlayer(serverWorld, uuid));
 		if (removed > 0) {
 			debug("HEARING forget entries={} remaining={}", removed, this.ledger.angeredPlayers());
 		}
+		if (this.lockTarget != null && !isValidPlayer(serverWorld, this.lockTarget)) {
+			this.lockTarget = null;
+			debug("HATE clear invalid lockTarget");
+		}
+		if (this.sonicTarget != null && !isValidPlayer(serverWorld, this.sonicTarget)) {
+			this.stopSonicMode();
+		}
+		LivingEntity currentTarget = this.getTarget();
+		if (currentTarget instanceof PlayerEntity player && !isValidPlayer(serverWorld, player)) {
+			boolean wasRevenge = this.revengeMode;
+			this.revengeMode = false;
+			this.revengeShots = 0;
+			this.setAttacker(null);
+			if (this.sonicMode) {
+				this.stopSonicMode();
+			}
+			this.bossSonicCycle.reset();
+			this.setTarget(null);
+			this.getNavigation().stop();
+			debug("HATE clear invalid target player={} revenge={}", player.getName().getString(), wasRevenge);
+		}
+	}
+
+	/** 玩家仍在线、存活且非旁观（离线/死亡/旁观都视为仇恨失效）。 */
+	private static boolean isValidPlayer(ServerWorld serverWorld, UUID uuid) {
+		PlayerEntity player = serverWorld.getPlayerByUuid(uuid);
+		return player != null && player.isAlive() && !player.isSpectator();
+	}
+
+	/** 当前目标必须是仍在线的同一个玩家对象；重连后是新对象，旧引用也算失效。 */
+	private static boolean isValidPlayer(ServerWorld serverWorld, PlayerEntity player) {
+		return serverWorld.getPlayerByUuid(player.getUuid()) == player
+				&& player.isAlive() && !player.isSpectator();
 	}
 
 	/** 每 20 tick 全体愤怒 -1；归零条目与过期记忆清理。 */
@@ -1230,9 +1305,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		@Override
 		public boolean accepts(ServerWorld world, BlockPos pos, RegistryEntry<GameEvent> event,
 				GameEvent.Emitter emitter) {
-			if (YaoYongshouEntity.this.isAiDisabled() || YaoYongshouEntity.this.isDead()
-					|| YaoYongshouEntity.this.bossForm) {
-				// Boss 阶段完全不听声音：连配对标记都不记，避免影响下一次普通形态
+			if (YaoYongshouEntity.this.isAiDisabled() || YaoYongshouEntity.this.isDead()) {
 				return false;
 			}
 			if (!world.getWorldBorder().contains(pos)) {
@@ -1246,9 +1319,12 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			if (player.isSpectator() || !player.isAlive()) {
 				return false;
 			}
-			// 此刻只是"派发"，accept 会按距离延迟；音效补充靠这个同 tick 标记配对
-			YaoYongshouEntity.this.undoSupplementIfAny(player, world.getTime());
-			YaoYongshouEntity.this.ledger.markEventHeard(player.getUuid(), world.getTime());
+			if (!YaoYongshouEntity.this.bossForm) {
+				// 此刻只是"派发"，accept 会按距离延迟；音效补充靠这个同 tick 标记配对。
+				// Boss 阶段不记配对/愤怒，只在 accept 到达时标记挑衅者，避免残留影响下一次普通形态。
+				YaoYongshouEntity.this.undoSupplementIfAny(player, world.getTime());
+				YaoYongshouEntity.this.ledger.markEventHeard(player.getUuid(), world.getTime());
+			}
 			return true;
 		}
 
@@ -1298,7 +1374,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.forgetInvalidPlayers();
 		this.decayAnger(now);
 		if (this.bossForm) {
-			// Boss 阶段完全不听声音，硬锁当前/最近玩家
+			// Boss 阶段不靠声音积累愤怒；只从挑衅者中硬锁当前/最近目标
 			this.updateBossCombat(now);
 		} else {
 			// 目标死亡/被移除就立刻收手，别对着尸体重启战斗
@@ -1525,8 +1601,11 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		if (living instanceof PlayerEntity player) {
 			// 脱战回血只看玩家造成的伤害
 			this.lastPlayerDamageTick = this.getWorld().getTime();
+			// 攻击过姚永寿就是挑衅者：Boss 阶段不靠愤怒账本，但选目标时仍要认得他
+			this.ledger.markProvoker(player.getUuid());
+			debug("PROVOKE attack player={}", player.getName().getString());
 			if (this.bossForm) {
-				// Boss 阶段硬锁：阶段 3/4 优先咬打它的玩家，阶段 2 只保持当前/最近玩家
+				// Boss 阶段硬锁：阶段 3/4 优先咬打它的玩家，阶段 2 只保持当前/最近挑衅者
 				if (this.phase >= 3) {
 					this.lockTarget = player.getUuid();
 					this.setTarget(player);
@@ -1647,7 +1726,9 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			RegistryEntry<DamageType> type = this.getWorld().getRegistryManager()
 					.get(RegistryKeys.DAMAGE_TYPE).entryOf(MELEE_DAMAGE_TYPE);
 			DamageSource source = new YaoArmorPiercingDamageSource(type, this, this, this.meleePiercing());
-			hit = livingTarget.damage(source, this.meleeDamage());
+			// 读取最终攻击力而不是表值：阶段 3/4 的常驻力量 I（以及外部力量/虚弱）必须实际影响近战伤害
+			float damage = (float) this.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE);
+			hit = livingTarget.damage(source, damage);
 		} else {
 			hit = super.tryAttack(target);
 		}
