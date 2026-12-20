@@ -94,3 +94,21 @@ python ci\rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
 - 权限取决于会话开始时的快照（Full Access 下命令直接执行）；若被拒，按提示对**同一条命令**提升权限重试一次并在理由里说明，不要改 ACL 绕过。
 - 只读检查优先，不要长期用全权限跑无关命令。
 - 不要把 `.minecraft/launcher_profiles.json`、`PCL/config.v1.yml`、账号令牌或完整启动器日志贴进对话、提交或文档。
+
+## 9. 常见失败与排查
+
+先定位到具体的 Gradle 任务名或异常类，再对照下表；不要盲目 `clean` 或重装 JDK。
+
+| 现象 | 常见原因 | 处理 |
+| --- | --- | --- |
+| `BUILD FAILED` + `Could not resolve` / 长时间停在 `:downloadAssets` | 镜像或缓存未命中 | 先看 `D:\pcl\gradle_cache` 是否已有对应依赖；镜像配置见 §3，日志仍在输出 `Downloading` 就再等 |
+| `Unsupported class file major version` / `无效的发行版本` | `JAVA_HOME` 没指向 JDK 21 | 每个会话都要设 `$env:JAVA_HOME='D:\pcl\jdk-21'`；仓库故意不写 `org.gradle.java.home` |
+| `Timeout waiting to lock ...` | 同时跑了两个 Gradle（例如 `runClient` 未关） | 关掉另一个进程；必要时 `gradlew.bat --stop` |
+| 单测失败但刚在本地跑绿 | 增量产物或旧 class | `clean build` 先复现，再判断是代码还是环境 |
+| `InvalidMixinException` | 注入点签名与 1.21.1 不符，或 `required: true` 的 Mixin 没注入 | 只支持 1.21.1；对照 [API](API.md) 的 Mixin 清单与描述符 |
+| 进游戏粉黑格 / 无声 | 原版贴图或音效事件被改名 | CI 查不出，手工核 `textures/entity/zombie/zombie.png` 与 `entity.llama.*` 事件名 |
+| 冒烟 PASS < 19 | 未超平坦、缺 datapack、Carpet 未加载 | 先核 §5 的 `level-type=minecraft\:flat`、`run/smoke/datapacks`、`run/mods`；报告在 `build/smoke-report.txt` |
+| `gh` 报未登录 / 找不到命令 | `APPDATA`、`LOCALAPPDATA` 缺失 | 见 §6 的完整路径调用方式 |
+| `gh pr merge` 被 ruleset 拒 | 分支保护要求第二人批准 | 见 §6 的实测记录，不要关规则集凑合 |
+
+排查完仍不明确的，把失败的任务名 + 关键报错行 + `git status --short` 一起贴出来，不要贴整份日志。

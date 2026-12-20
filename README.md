@@ -114,7 +114,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 目录结构
 
-源码树、测试分布与文件职责见 [ARCHITECTURE 的「包结构」](docs/ARCHITECTURE.md#2-包结构)与 [AGENTS §6 代码结构](AGENTS.md#6-代码结构)；这里不再重复，避免多份树各自漂移。
+源码树、测试分布与文件职责见 [ARCHITECTURE 的「包结构」](docs/ARCHITECTURE.md#2-包结构)与 [AGENTS §5 代码结构](AGENTS.md#5-代码结构)；这里不再重复，避免多份树各自漂移。
 
 ## 已知限制
 

@@ -2,17 +2,19 @@
 
 本目录存放模组的**规范类文档**；面向玩家的简介、历史与工程约定仍在仓库根目录。
 
+★ = 改代码前必读；其余按需查阅。
+
 | 文档 | 内容 | 主要读者 |
 | --- | --- | --- |
 | [README](../README.md) | 模组简介、玩法速览、构建与安装 | 玩家 / 使用者 |
-| [SPEC](SPEC.md) | 行为规范：四阶段、索敌、攻击与穿甲、数值表、验收用例 | 策划 / 测试 / 开发者 |
+| ★ [SPEC](SPEC.md) | 行为规范：四阶段、索敌、攻击与穿甲、数值表、验收用例 | 策划 / 测试 / 开发者 |
 | [API](API.md) | 接口：注册 ID、Java 成员、Mixin、资源契约、稳定度 | 二次开发 / 维护者 |
 | [COUPLING](COUPLING.md) | 原版依赖盘点：逐项必要性判断、解除方案、仍需保留的理由 | 维护者 / 升级前评估 |
 | [ARCHITECTURE](ARCHITECTURE.md) | 架构与拆分：包职责、依赖方向、演进阶段与验收 | 开发者 / 迭代排期 |
 | [BREAKING](BREAKING.md) | 破坏性变更与兼容记录：影响面、迁移方式 | 所有使用者 |
 | [AGENTS](../AGENTS.md) | 工程入口：协作铁律、事实来源、项目速览、命令、代码结构、硬约束速查、验证、Git/PR、文档维护 | 协作者 / AI |
-| [DEV-ENV](DEV-ENV.md) | 开发环境细节：JDK/缓存/镜像、两套游戏目录、冒烟复现、`gh` 与 CI 配置 | 协作者 / 换机排障 |
-| [PITFALLS](PITFALLS.md) | 硬约束与踩坑全量：按主题的约束、原因与验收编号 | 开发者 / 维护者 |
+| ★ [PITFALLS](PITFALLS.md) | 硬约束与踩坑全量：按主题的约束、原因、验收编号与条目 ID（`P1-01`…） | 开发者 / 维护者 |
+| ★ [DEV-ENV](DEV-ENV.md) | 开发环境细节：JDK/缓存/镜像、两套游戏目录、冒烟复现、`gh` 与 CI 配置、故障排查 | 协作者 / 换机排障 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更记录 | 所有人 |
 
 ## 阅读顺序
@@ -33,3 +35,16 @@
 - **链接可点**：文档之间用相对路径互相引用，标题锚点保持稳定（改标题时同步目录与锚点）。
 - **语言**：正文用简体中文；ID、类名、方法签名、JSON 字段保持英文原文。
 - **验收可执行**：SPEC 的验收用例必须能照做，新增规则时补用例，而不是只改描述。
+
+### 改动 → 同步（唯一一份）
+
+| 改动 | 同步到 |
+| --- | --- |
+| 行为、数值、状态机 | [SPEC](SPEC.md) + `CHANGELOG.md` |
+| 注册 ID、资源键、Java 入口 | [API](API.md) + `CHANGELOG.md` |
+| 包结构、职责划分、状态所有权 | [ARCHITECTURE](ARCHITECTURE.md) + [AGENTS §5](../AGENTS.md#5-代码结构) |
+| 新增/解除原版依赖 | [COUPLING](COUPLING.md)；真正解除时再登记 [BREAKING](BREAKING.md) |
+| 破坏性变更（存档、指令、数据包、二次开发） | [BREAKING](BREAKING.md) + `CHANGELOG.md` |
+| 用户可见玩法、已知限制 | [README](../README.md) |
+| 新增或推翻一条硬约束 | [PITFALLS](PITFALLS.md)（新编号）+ [AGENTS §6](../AGENTS.md#6-硬约束速查) |
+| 环境、命令、镜像、CI | [DEV-ENV](DEV-ENV.md) |
