@@ -1,7 +1,7 @@
 name: weekly-tag
 
 # 每周一 08:00（Asia/Shanghai；UTC 00:00）给 main 打一个快照 tag。
-# 三个前提任一不满足就跳过：该 commit 的 build 未绿、自上个 tag 起只有文档改动、HEAD 已被标记。
+# 任一条件不满足就跳过：该 commit 的 build 未绿、自上个 tag 起只有文档改动、HEAD 已被标记、当日 tag 已存在。
 # 只打 tag，不发 Release；tag 由 ci/changelog.py 生成的说明可另行发布。
 
 on:
@@ -55,42 +55,55 @@ jobs:
             --jq "[.[] | select(.headSha==\"$sha\" and .status==\"completed\")][0].conclusion")
           [ "$conclusion" = "success" ] || skip "build 未通过（${conclusion:-无运行记录}），跳过"
 
-          base=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || git rev-list --max-parents=0 HEAD)
-          changed=$(git diff --name-only "$base".."$sha")
-          [ -n "$changed" ] || skip "自 $base 起没有提交，跳过"
+          # 上一个 v* tag 为基准；仓库还没有任何 v* tag 时用根提交，并把说明范围设为 HEAD（含首个提交）
+          if base=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null); then
+            range="$base..HEAD"
+            changed=$(git diff --name-only "$base".."$sha")
+            since="自上个 tag $base 起"
+          else
+            base=$(git rev-list --max-parents=0 HEAD)
+            range="HEAD"
+            changed=$(git ls-tree -r --name-only "$sha")
+            since="自首个提交起"
+          fi
+          [ -n "$changed" ] || skip "${since}没有提交，跳过"
 
           # 文档改动不算：任意 .md、docs/、changelog.d/
           nondoc=$(printf '%s\n' "$changed" | grep -vE '(^|/)[^/]*\.md$|^docs/|^changelog\.d/' || true)
-          [ -n "$nondoc" ] || skip "自 $base 起只有文档改动，跳过"
+          [ -n "$nondoc" ] || skip "${since}只有文档改动，跳过"
 
           version=$(sed -n 's/^version=//p' gradle.properties | head -n1 | sed 's/-SNAPSHOT$//')
+          [ -n "$version" ] || skip "gradle.properties 里没有 version"
           tag="v${version}-$(TZ=Asia/Shanghai date +%Y%m%d)"
           git rev-parse -q --verify "refs/tags/$tag" >/dev/null && skip "tag $tag 已存在，跳过"
 
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-          echo "run=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "range=$range"
+            echo "run=true"
+          } >> "$GITHUB_OUTPUT"
           printf '%s\n' "$nondoc" | sed 's/^/  /' | head -n 20
 
       - name: Create tag
         if: steps.decide.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          RANGE: ${{ steps.decide.outputs.range }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          tag="${{ steps.decide.outputs.tag }}"
-          base="${{ steps.decide.outputs.base }}"
           {
             echo "周更快照 $(TZ=Asia/Shanghai date +%F)"
             echo
-            git log --no-merges --pretty='- %s' "$base"..HEAD
+            git log --no-merges --pretty='- %s' "$RANGE"
           } > "$RUNNER_TEMP/tag-message.txt"
-          git tag -a "$tag" -F "$RUNNER_TEMP/tag-message.txt"
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            echo "::notice::dry run：$tag 未推送"
-            git tag -n99 "$tag"
+          git tag -a "$TAG" -F "$RUNNER_TEMP/tag-message.txt"
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            echo "::notice::dry run：$TAG 未推送"
+            git tag -n99 "$TAG"
             exit 0
           fi
           gh auth setup-git
-          git push origin "$tag"
-          echo "::notice::已推送 $tag"
+          git push origin "$TAG"
+          echo "::notice::已推送 $TAG"

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import re
 import sys
 from pathlib import Path
 
@@ -35,7 +36,11 @@ KINDS = [
 ]
 KIND_NAMES = {key: title for key, title in KINDS}
 UNRELEASED = "## 未发布"
-TEMPLATE = f"{UNRELEASED}\n\n（发版时由 `ci/changelog.py release` 冻结，平时只写 `changelog.d/` 片段。）\n\n"
+HINT = "（发版时由 `ci/changelog.py release` 冻结，平时只写 `changelog.d/` 片段。）"
+TEMPLATE = f"{UNRELEASED}\n\n{HINT}\n\n"
+
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def fragments() -> list[Path]:
@@ -49,19 +54,32 @@ def kind_of(path: Path) -> str:
     for kind, _ in KINDS:
         if kind in parts:
             return kind
+    print(f"警告：{path.name} 的 kind 无法识别，按「调整」处理", file=sys.stderr)
     return "changed"
 
 
 def collect() -> dict[str, list[str]]:
     grouped: dict[str, list[str]] = {key: [] for key, _ in KINDS}
     for path in fragments():
-        body = [
-            line.rstrip()
-            for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip().startswith("- ")
-        ]
+        body: list[str] = []
+        in_item = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("- "):
+                body.append(line.rstrip())
+                in_item = True
+            elif in_item and line[:1] in (" ", "\t") and line.strip():
+                # 条目的缩进续行（列表子项、换行文字）跟随上一条，不丢弃
+                body.append(line.rstrip())
+            elif not line.strip():
+                continue
+            else:
+                in_item = False
         grouped[kind_of(path)].extend(body)
     return grouped
+
+
+def _block(title: str, items: list[str]) -> str:
+    return f"### {title}\n\n" + "\n".join(items)
 
 
 def render(grouped: dict[str, list[str]]) -> str:
@@ -69,7 +87,7 @@ def render(grouped: dict[str, list[str]]) -> str:
     for key, title in KINDS:
         items = grouped.get(key) or []
         if items:
-            blocks.append("\n".join([f"### {title}", *items]))
+            blocks.append(_block(title, items))
     return "\n\n".join(blocks)
 
 
@@ -103,14 +121,23 @@ def cmd_new(args: argparse.Namespace) -> int:
 def cmd_notes(args: argparse.Namespace) -> int:
     body = render(collect())
     if not body:
-        print("没有待合并的片段（changelog.d/ 为空）", file=sys.stderr)
-        return 1
+        print("没有待合并的片段（changelog.d/ 为空）")
+        return 0
     if args.out:
         write(Path(args.out), body + "\n")
         print(f"写入 {args.out}")
     else:
         print(body)
     return 0
+
+
+def _trim(lines: list[str]) -> list[str]:
+    """去掉首尾空行，保留小节内部用来分段的分隔空行。"""
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
 
 
 def split_sections(body: str) -> tuple[list[str], list[tuple[str, list[str]]]]:
@@ -122,17 +149,17 @@ def split_sections(body: str) -> tuple[list[str], list[tuple[str, list[str]]]]:
     for line in body.splitlines():
         if line.startswith("### "):
             if title is None:
-                preamble = [l for l in items if l.strip()]
+                preamble = _trim(items)
             else:
-                sections.append((title, [l for l in items if l.strip()]))
+                sections.append((title, _trim(items)))
             title = line[4:].strip()
             items = []
         else:
-            items.append(line)
+            items.append(line.rstrip())
     if title is None:
-        preamble = [l for l in items if l.strip()]
+        preamble = _trim(items)
     else:
-        sections.append((title, [l for l in items if l.strip()]))
+        sections.append((title, _trim(items)))
     return preamble, sections
 
 
@@ -143,7 +170,9 @@ def merge_into(existing: str, grouped: dict[str, list[str]]) -> str:
     known: dict[str, list[str]] = {}
     extra: list[tuple[str, list[str]]] = []
     for title, items in sections:
-        if title in order:
+        if title in known:
+            known[title] = known[title] + items
+        elif title in order:
             known[title] = items
         else:
             extra.append((title, items))
@@ -155,14 +184,21 @@ def merge_into(existing: str, grouped: dict[str, list[str]]) -> str:
         blocks.append("\n".join(preamble))
     for _, title in sorted(KINDS, key=lambda pair: order[pair[1]]):
         if known.get(title):
-            blocks.append("\n".join([f"### {title}", *known[title]]))
+            blocks.append(_block(title, known[title]))
     for title, items in extra:
         if items:
-            blocks.append("\n".join([f"### {title}", *items]))
+            blocks.append(_block(title, items))
     return "\n\n".join(blocks)
 
 
 def cmd_release(args: argparse.Namespace) -> int:
+    if not VERSION_RE.fullmatch(args.version):
+        print(f"版本号格式不对：{args.version}（写成 0.1.0，不带 v）", file=sys.stderr)
+        return 2
+    if not DATE_RE.fullmatch(args.date):
+        print(f"日期格式不对：{args.date}（写成 YYYY-MM-DD）", file=sys.stderr)
+        return 2
+
     body = render(collect())
     if not body:
         print("没有待合并的片段，先补 changelog.d/ 再发版", file=sys.stderr)
@@ -172,6 +208,9 @@ def cmd_release(args: argparse.Namespace) -> int:
         return 1
 
     text = CHANGELOG.read_text(encoding="utf-8")
+    if re.search(rf"^##\s+{re.escape(args.version)}(?:\s|$)", text, re.M):
+        print(f"CHANGELOG.md 已有「{args.version}」小节，换一个版本号", file=sys.stderr)
+        return 1
     start = text.find(UNRELEASED)
     if start < 0:
         print("CHANGELOG.md 缺少「## 未发布」小节", file=sys.stderr)
@@ -180,7 +219,10 @@ def cmd_release(args: argparse.Namespace) -> int:
     end = len(text) if next_heading < 0 else next_heading + 1
 
     head = text[:start]
-    existing = text[start + len(UNRELEASED):end].strip()
+    # 占位提示只属于「未发布」，发版时不能带进冻结的版本小节
+    existing = "\n".join(
+        line for line in text[start + len(UNRELEASED):end].splitlines() if line.strip() != HINT
+    ).strip()
     frozen_body = merge_into(existing, collect())
     frozen = f"## {args.version} · {args.date}\n\n{frozen_body}\n\n"
     tail = text[end:]

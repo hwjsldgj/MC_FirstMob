@@ -4,7 +4,7 @@
 
 ## 命名
 
-`YYYY-MM-DD-<kind>-<序号>.md`，`kind` 只有五种：
+`YYYY-MM-DD-HHMM-<kind>.md`，`kind` 只有五种（`new` 自动生成；同一分钟重名时追加 `-2`）：
 
 | kind | 汇总到 |
 | --- | --- |

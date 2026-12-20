@@ -132,8 +132,9 @@ git push origin v0.1.0
 gh release create v0.1.0 --title "0.1.0" --notes-file build\release-notes.md
 ```
 
-- 片段命名 `YYYY-MM-DD-<kind>-<序号>.md`，`kind` 取 `added` / `fixed` / `changed` / `engineering` / `docs`；正文只写 `- ` 条目，见 [changelog.d/README.md](../changelog.d/README.md)。
-- `release` 不加 `--write` 只预览；写入成功后才会删除片段，失败时片段保留。
+- 片段命名 `YYYY-MM-DD-HHMM-<kind>.md`（`new` 自动生成，同分钟重名加 `-2`），`kind` 取 `added` / `fixed` / `changed` / `engineering` / `docs`；正文只写 `- ` 条目，续行缩进两格，见 [changelog.d/README.md](../changelog.d/README.md)。
+- `release --version` 必须是 `0.1.0` 这种形式（不带 `v`），且不能与 `CHANGELOG.md` 已有小节重名；`--date` 为 `YYYY-MM-DD`。写错直接报错退出，不会落盘。
+- `release` 不加 `--write` 只预览；写入成功后才会删除片段，失败时片段保留。`notes` 在没有片段时打印提示并以 exit 0 结束。
 - 破坏性变更仍需先登记 [BREAKING](BREAKING.md)，Release 不能替代仓库内记录。
 
 ### 周更 tag
@@ -148,4 +149,4 @@ gh release create v0.1.0 --title "0.1.0" --notes-file build\release-notes.md
 | HEAD 已有 tag，或当日 tag 已存在 | 跳过 |
 | 以上均满足 | 打带注释的 tag 并推送，不发 Release |
 
-手动预演：`gh workflow run weekly-tag.yml -f dry_run=true`；查历史：`gh run list --workflow weekly-tag.yml`。tag 说明取自上上个 tag 至 HEAD 的 commit 标题，若需要正式发布说明，用 `ci/changelog.py notes` 生成后再 `gh release create`。
+手动预演：`gh workflow run weekly-tag.yml -f dry_run=true`；查历史：`gh run list --workflow weekly-tag.yml`。tag 说明取自上一个 tag 至 HEAD 的 commit 标题（仓库还没有 tag 时从首个提交起算），若需要正式发布说明，用 `ci/changelog.py notes` 生成后再 `gh release create`。
