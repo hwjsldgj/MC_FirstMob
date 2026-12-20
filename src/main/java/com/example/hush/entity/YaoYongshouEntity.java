@@ -346,19 +346,33 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 				this.getAttributeValue(EntityAttributes.GENERIC_ARMOR));
 	}
 
-	/** Boss 形态连续 30 秒（600 tick）没有目标：退回普通形态，等再次获得目标才重新变身。 */
+	/**
+	 * Boss 形态连续 30 秒（600 tick）没有目标：退回普通形态，等再次获得目标才重新变身。
+	 * 若仍有离线/旁观的挑衅者（资格保留、等待返回），视为暂离而非脱战，暂停退回计时直到其返回或死亡。
+	 */
 	private void updateBossFormRevert() {
 		if (!this.bossForm) {
 			this.noTargetTicks = 0;
 			return;
 		}
-		if (this.getTarget() != null) {
+		if (this.getTarget() != null || this.hasPendingProvoker()) {
 			this.noTargetTicks = 0;
 			return;
 		}
 		if (++this.noTargetTicks >= CombatProfile.BOSS_FORM_REVERT_TICKS) {
 			this.exitBossForm();
 		}
+	}
+
+	/** 是否有离线或旁观中的挑衅者：不能立即攻击，但资格保留着等其返回，不应按无目标退回。 */
+	private boolean hasPendingProvoker() {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return false;
+		}
+		return this.ledger.anyProvoker(uuid -> {
+			PlayerEntity player = serverWorld.getPlayerByUuid(uuid);
+			return player == null || (player.isAlive() && player.isSpectator());
+		});
 	}
 
 	/**
@@ -1145,14 +1159,15 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	}
 
 	/**
-	 * 每 tick 清掉不在线、已死亡或旁观的玩家：愤怒、挑衅者资格、配对与限频记忆一并清零，
-	 * 同时清掉指向这些玩家的目标、反击、声波锁定与硬锁。否则旧仇恨会在重连/复活（同一 UUID）后恢复。
+	 * 每 tick 清理仇恨状态：离线或旁观玩家的挑衅者资格与愤怒保留（阶段 1 愤怒冻结衰减），
+	 * 只清掉指向这些当前不可攻击玩家的目标、反击、声波锁定与硬锁，等他们返回后按保留的资格/愤怒继续攻击。
+	 * 已死亡玩家才清空账本（另有 AFTER_DEATH 事件即时清理，覆盖死亡后立刻断开的情况）。
 	 */
 	private void forgetInvalidPlayers() {
 		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
 			return;
 		}
-		int removed = this.ledger.retainPlayers(uuid -> isValidPlayer(serverWorld, uuid));
+		int removed = this.ledger.retainPlayers(uuid -> shouldRetainLedgerState(serverWorld, uuid));
 		if (removed > 0) {
 			debug("HEARING forget entries={} remaining={}", removed, this.ledger.angeredPlayers());
 		}
@@ -1165,21 +1180,57 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		}
 		LivingEntity currentTarget = this.getTarget();
 		if (currentTarget instanceof PlayerEntity player && !isValidPlayer(serverWorld, player)) {
-			boolean wasRevenge = this.revengeMode;
-			this.revengeMode = false;
-			this.revengeShots = 0;
-			this.setAttacker(null);
-			if (this.sonicMode) {
-				this.stopSonicMode();
-			}
-			this.bossSonicCycle.reset();
-			this.setTarget(null);
-			this.getNavigation().stop();
-			debug("HATE clear invalid target player={} revenge={}", player.getName().getString(), wasRevenge);
+			this.dropInvalidTarget(player);
 		}
 	}
 
-	/** 玩家仍在线、存活且非旁观（离线/死亡/旁观都视为仇恨失效）。 */
+	/**
+	 * 死亡事件入口（{@code ServerLivingEntityEvents.AFTER_DEATH}）：死亡玩家不再保留挑衅者资格、愤怒、
+	 * 配对/限频记忆与任何指向他的目标/硬锁。即时处理，避免死亡后立刻断开连接时被误当成普通离线。
+	 */
+	public void forgetPlayerOnDeath(UUID playerUuid) {
+		int removed = this.ledger.retainPlayers(uuid -> !uuid.equals(playerUuid));
+		if (removed > 0) {
+			debug("HEARING forget entries={} remaining={}", removed, this.ledger.angeredPlayers());
+		}
+		if (playerUuid.equals(this.lockTarget)) {
+			this.lockTarget = null;
+			debug("HATE clear invalid lockTarget");
+		}
+		if (playerUuid.equals(this.sonicTarget)) {
+			this.stopSonicMode();
+		}
+		LivingEntity currentTarget = this.getTarget();
+		if (currentTarget instanceof PlayerEntity player && playerUuid.equals(player.getUuid())) {
+			this.dropInvalidTarget(player);
+		}
+	}
+
+	/** 清掉指向一个当前不可攻击玩家的全部实体级引用；账本另由调用方决定是否保留。 */
+	private void dropInvalidTarget(PlayerEntity player) {
+		boolean wasRevenge = this.revengeMode;
+		this.revengeMode = false;
+		this.revengeShots = 0;
+		this.setAttacker(null);
+		if (this.sonicMode) {
+			this.stopSonicMode();
+		}
+		this.bossSonicCycle.reset();
+		this.setTarget(null);
+		this.getNavigation().stop();
+		debug("HATE clear invalid target player={} revenge={}", player.getName().getString(), wasRevenge);
+	}
+
+	/**
+	 * 账本保留条件：离线（找不到玩家对象）或仍存活（含旁观）都保留；只有确认已死亡才清空。
+	 * 这样玩家重新上线/退出旁观后，挑衅者资格和冻结的愤怒都还在。
+	 */
+	private static boolean shouldRetainLedgerState(ServerWorld serverWorld, UUID uuid) {
+		PlayerEntity player = serverWorld.getPlayerByUuid(uuid);
+		return player == null || player.isAlive();
+	}
+
+	/** 玩家当前在线、存活且非旁观，才允许作为实体级目标/锁定引用；离线、死亡、旁观的引用都先清掉（账本资格另保留）。 */
 	private static boolean isValidPlayer(ServerWorld serverWorld, UUID uuid) {
 		PlayerEntity player = serverWorld.getPlayerByUuid(uuid);
 		return player != null && player.isAlive() && !player.isSpectator();
@@ -1191,9 +1242,14 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 				&& player.isAlive() && !player.isSpectator();
 	}
 
-	/** 每 20 tick 全体愤怒 -1；归零条目与过期记忆清理。 */
+	/** 每 20 tick 对在线、存活且非旁观的玩家愤怒 -1；离线/旁观玩家冻结保留，返回后从原值继续。 */
 	private void decayAnger(long now) {
-		this.ledger.decayIfDue(now, ANGER_DECAY_INTERVAL_TICKS, MINOR_NOISE_COOLDOWN_TICKS);
+		if (this.getWorld() instanceof ServerWorld serverWorld) {
+			this.ledger.decayIfDue(now, ANGER_DECAY_INTERVAL_TICKS, MINOR_NOISE_COOLDOWN_TICKS,
+					uuid -> isValidPlayer(serverWorld, uuid));
+		} else {
+			this.ledger.decayIfDue(now, ANGER_DECAY_INTERVAL_TICKS, MINOR_NOISE_COOLDOWN_TICKS);
+		}
 	}
 
 	/** 阶段 1 按最高愤怒决定：警觉吐口水、激怒放声波、冷静收手；Boss 阶段由 {@link #updateBossCombat} 接管。 */

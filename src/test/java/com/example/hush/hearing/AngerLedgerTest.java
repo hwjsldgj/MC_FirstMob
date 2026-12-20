@@ -131,8 +131,8 @@ class AngerLedgerTest {
 	}
 
 	@Test
-	@DisplayName("离线玩家不再保留愤怒")
-	void retainPlayersDropsOffline() {
+	@DisplayName("retainPlayers 只保留谓词认可的玩家，其余玩家的愤怒与资格清除")
+	void retainPlayersDropsRejectedPlayers() {
 		this.ledger.addAnger(this.alice, 30);
 		this.ledger.addAnger(this.bob, 40);
 		this.ledger.retainPlayers(uuid -> uuid.equals(this.alice));
@@ -140,7 +140,7 @@ class AngerLedgerTest {
 		assertEquals(0, this.ledger.anger(this.bob));
 		assertEquals(List.of(this.alice), this.ledger.angeredPlayers());
 		assertTrue(this.ledger.isProvoker(this.alice), "仍在线玩家的挑衅资格保留");
-		assertFalse(this.ledger.isProvoker(this.bob), "离线玩家的挑衅资格一起清除，重连后不能继承旧仇恨");
+		assertFalse(this.ledger.isProvoker(this.bob), "被谓词排除的玩家资格一并清除（实体只对死亡玩家这样调用）");
 	}
 
 	@Test
@@ -156,7 +156,7 @@ class AngerLedgerTest {
 		this.ledger.markEventHeard(this.bob, 100L);
 		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.WALK, this.bob, 100L, 100));
 
-		// 实体每 tick 只把「在线且存活且非旁观」的玩家传成 true；alice 已死亡。
+		// 实体只在确认玩家已死亡时把 alice 传成 false；离线/旁观由实体层传 true 保留。
 		this.ledger.retainPlayers(uuid -> uuid.equals(this.bob));
 
 		assertEquals(0, this.ledger.anger(this.alice), "死亡玩家的旧愤怒不能留到复活");
@@ -179,6 +179,8 @@ class AngerLedgerTest {
 	void provokerSurvivesAngerDecayAndCanBeMarkedWithoutAnger() {
 		this.ledger.markProvoker(this.alice);
 		assertTrue(this.ledger.isProvoker(this.alice), "Boss 阶段记录攻击/声音时不需要愤怒值");
+		assertTrue(this.ledger.anyProvoker(uuid -> uuid.equals(this.alice)), "暂离的挑衅者可被识别为等待返回");
+		assertFalse(this.ledger.anyProvoker(uuid -> uuid.equals(this.bob)));
 		assertEquals(0, this.ledger.anger(this.alice), "标记挑衅者不凭空增加愤怒");
 		assertFalse(this.ledger.isProvoker(this.bob));
 
@@ -193,8 +195,22 @@ class AngerLedgerTest {
 	}
 
 	@Test
-	@DisplayName("clearHearing 同时重置挑衅者资格与三类小噪音限频")
-	void clearHearingResetsProvokersAndAllNoiseMemory() {
+	@DisplayName("离线/旁观玩家冻结愤怒衰减，挑衅者资格保留，返回后可从原值继续")
+	void decaySkipsInactivePlayersAndKeepsTheirProvoker() {
+		this.ledger.addAnger(this.alice, 30);
+		this.ledger.addAnger(this.bob, 40);
+		for (int tick = 0; tick < DECAY_INTERVAL * 5; tick++) {
+			this.ledger.decayIfDue(tick, DECAY_INTERVAL, MEMORY_TICKS, uuid -> uuid.equals(this.bob));
+		}
+		assertEquals(30, this.ledger.anger(this.alice), "离线/旁观玩家的愤怒不衰减");
+		assertEquals(35, this.ledger.anger(this.bob), "活跃玩家正常每周期 -1");
+		assertTrue(this.ledger.isProvoker(this.alice), "离线/旁观不丢挑衅者资格");
+		assertTrue(this.ledger.isProvoker(this.bob));
+	}
+
+	@Test
+	@DisplayName("clearHearing 清空愤怒与限频记忆但保留挑衅者资格（退出 Boss 不等于玩家死亡）")
+	void clearHearingKeepsProvokersButResetsNoiseMemory() {
 		this.ledger.markProvoker(this.alice);
 		this.ledger.addAnger(this.bob, 30);
 		this.ledger.markEventHeard(this.alice, 0L);
@@ -204,15 +220,16 @@ class AngerLedgerTest {
 
 		this.ledger.clearHearing();
 
-		assertFalse(this.ledger.isProvoker(this.alice));
-		assertFalse(this.ledger.isProvoker(this.bob));
+		assertTrue(this.ledger.isProvoker(this.alice), "退出 Boss 后挑衅者资格继续保留到玩家死亡/关服");
+		assertTrue(this.ledger.isProvoker(this.bob));
+		assertEquals(0, this.ledger.anger(this.bob), "愤怒值本身清空");
 		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.WALK, this.bob, 100L, 100), "脚步限频记忆清空");
 		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.JUMP, this.bob, 100L, 100), "落地限频记忆清空");
 		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.HURT, this.bob, 100L, 100), "受击限频记忆清空");
 	}
 
 	@Test
-	@DisplayName("退回普通形态时愤怒与配对记忆一起清空")
+	@DisplayName("退回普通形态时愤怒与配对记忆一起清空，但挑衅者资格保留")
 	void clearHearingResetsEverything() {
 		this.ledger.addAnger(this.alice, 100);
 		this.ledger.markEventHeard(this.alice, 0L);
@@ -221,6 +238,6 @@ class AngerLedgerTest {
 		assertEquals(0, this.ledger.anger(this.alice));
 		assertFalse(this.ledger.wasEventHeardRecently(this.alice, 0L, PAIR_WINDOW));
 		assertFalse(this.ledger.rollbackSupplement(this.alice, 0L, PAIR_WINDOW, 12));
-		assertFalse(this.ledger.isProvoker(this.alice));
+		assertTrue(this.ledger.isProvoker(this.alice), "资格不随退出 Boss 清除");
 	}
 }
