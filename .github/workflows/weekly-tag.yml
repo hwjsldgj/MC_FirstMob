@@ -2,7 +2,7 @@ name: weekly-tag
 
 # 每周一 08:00（Asia/Shanghai；UTC 00:00）给 main 打一个快照 tag。
 # 任一条件不满足就跳过：该 commit 的 build 未绿、自上个 tag 起只有文档改动、HEAD 已被标记、当日 tag 已存在。
-# 只打 tag，不发 Release；tag 由 ci/changelog.py 生成的说明可另行发布。
+# 只打 tag，不发 Release；对外说明可用 ci/changelog.py notes 生成后再 gh release create。
 
 on:
   schedule:

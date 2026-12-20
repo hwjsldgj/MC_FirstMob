@@ -97,5 +97,5 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 ## 9. 文档维护
 
 - 改行为：先改 [SPEC](docs/SPEC.md)，再改代码，最后补 `changelog.d/` 片段；改 ID/资源键同步 [API](docs/API.md)，改用户可见功能同步 [README](README.md)。
-- `CHANGELOG.md` 是生成物：平时不读、不手改；发版用 `python ci\changelog.py release --version X --write` 合并片段，再把同一份说明写到 tag 与 Release。
+- `CHANGELOG.md` 是生成物：平时不读、不手改；发版用 `python ci\changelog.py release --version X --write` 合并片段，再用 `notes --out` 生成同一份说明写到 tag 与 Release。
 - 新增或推翻硬约束：先写进 [PITFALLS](docs/PITFALLS.md) 并编号，再在 §6 补一行；映射表见 [docs/README §维护规则](docs/README.md#维护规则)。
