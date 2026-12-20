@@ -109,12 +109,12 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 | [文档索引](docs/README.md) | 阅读顺序与维护规则 |
 | [行为规范](docs/SPEC.md) | 四阶段、索敌、攻击、数值表、验收用例 |
 | [接口文档](docs/API.md) | 注册 ID、Java 成员、Mixin、资源契约 |
-| [AGENTS](AGENTS.md) | 开发环境、不变量、踩坑、验证流程 |
+| [AGENTS](AGENTS.md) | 工程入口：协作铁律、事实来源、命令、代码结构、硬约束速查、验证与 Git/PR |
 | [CHANGELOG](CHANGELOG.md) | 版本变更 |
 
 ## 目录结构
 
-源码树、测试分布与文件职责见 [AGENTS 的「代码结构」](AGENTS.md#代码结构)；这里不再重复，避免两份树各自漂移。
+源码树、测试分布与文件职责见 [ARCHITECTURE 的「包结构」](docs/ARCHITECTURE.md#2-包结构)与 [AGENTS §5 代码结构](AGENTS.md#5-代码结构)；这里不再重复，避免多份树各自漂移。
 
 ## 已知限制
 
