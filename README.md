@@ -2,6 +2,8 @@
 
 [![build](https://github.com/hwjsldgj/MC_FirstMob/actions/workflows/build.yml/badge.svg)](https://github.com/hwjsldgj/MC_FirstMob/actions/workflows/build.yml) [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
+[![Releases](https://img.shields.io/github/v/release/hwjsldgj/MC_FirstMob?style=flat-square&label=Releases)](https://github.com/hwjsldgj/MC_FirstMob/releases) [![status](https://img.shields.io/badge/status-in%20development-orange?style=flat-square)](#支持的版本) [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-3C8527?style=flat-square)](#支持的版本) [![Fabric Loader](https://img.shields.io/badge/Fabric%20Loader-0.20.1%2B-DBB15E?style=flat-square)](#支持的版本) [![Fabric API](https://img.shields.io/badge/Fabric%20API-%E2%89%A50.116.17-DBB15E?style=flat-square)](#支持的版本) [![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square)](#支持的版本) [![Environment](https://img.shields.io/badge/Environment-Client%20%2B%20Server-4B5563?style=flat-square)](#支持的版本) [![License](https://img.shields.io/badge/License-All%20Rights%20Reserved-lightgrey?style=flat-square)](LICENSE)
+
 Minecraft **1.21.1 Fabric** 模组：新增生物「姚永寿」。
 它长着僵尸的样子，行为却像羊驼——会寻路、会走近、会吐口水；血量越低越难缠，按 80% / 60% / 30% 分成四个战斗阶段，近战、口水与监守者声波逐级强化。
 
