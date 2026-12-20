@@ -6,6 +6,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.damage.DamageType;
 import net.minecraft.entity.projectile.LlamaSpitEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.RegistryKey;
@@ -59,7 +60,11 @@ public class YaoYongshouSpitEntity extends LlamaSpitEntity {
 			RegistryEntry<DamageType> type = this.getWorld().getRegistryManager()
 					.get(RegistryKeys.DAMAGE_TYPE).entryOf(DAMAGE_TYPE);
 			DamageSource source = new YaoArmorPiercingDamageSource(type, this, livingOwner, this.piercing);
-			living.damage(source, this.damage);
+			if (living.damage(source, this.damage) && living instanceof PlayerEntity player
+					&& livingOwner instanceof YaoYongshouEntity yao) {
+				// 口水实际伤害：重置无伤声波的 60 秒计时（不计入声波命中次数）
+				yao.onDealtDamageToPlayer(player, false);
+			}
 		}
 		// 无论伤害是否生效（如创造模式），都照常击退。
 		// takeKnockback 的 (x,z) 是「从目标指向攻击者」的方向，所以这里取速度的反方向。

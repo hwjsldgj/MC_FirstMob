@@ -5,8 +5,12 @@ import java.util.function.BiConsumer;
 
 import com.example.hush.Hush;
 import com.example.hush.combat.AttackBand;
+import com.example.hush.combat.ClearArea;
+import com.example.hush.combat.ClearCooldown;
 import com.example.hush.combat.CombatProfile;
+import com.example.hush.combat.DashState;
 import com.example.hush.combat.GazeWatch;
+import com.example.hush.combat.SonicBarrage;
 import com.example.hush.combat.SonicCycle;
 import com.example.hush.entity.goal.CalmLookAroundGoal;
 import com.example.hush.entity.goal.CalmLookAtEntityGoal;
@@ -20,9 +24,13 @@ import com.example.hush.registry.ModSounds;
 import com.example.hush.visual.BossBarView;
 import com.example.hush.visual.EntityParticles;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.MovementType;
 import net.minecraft.entity.ai.goal.SwimGoal;
 import net.minecraft.entity.attribute.EntityAttribute;
 import net.minecraft.entity.ai.RangedAttackMob;
@@ -58,6 +66,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.World;
 import net.minecraft.world.event.EntityPositionSource;
 import net.minecraft.world.event.GameEvent;
@@ -124,6 +133,21 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	 */
 	public static final RegistryKey<DamageType> MELEE_DAMAGE_TYPE =
 			RegistryKey.of(RegistryKeys.DAMAGE_TYPE, Hush.id("yao_melee"));
+	/** 冲刺接触伤害类型：data/hush/damage_type/yao_dash.json（scaling: never）。 */
+	public static final RegistryKey<DamageType> DASH_DAMAGE_TYPE =
+			RegistryKey.of(RegistryKeys.DAMAGE_TYPE, Hush.id("yao_dash"));
+	/** 冲刺移动：固定 12 格/秒 = 0.6 格/tick，6 个子步追踪目标并向下贴地吸附合计 0.75 格/tick。 */
+	private static final double DASH_SPEED_PER_TICK = 0.6D;
+	private static final int DASH_SUBSTEPS = 6;
+	private static final double DASH_GROUND_SNAP_PER_TICK = 0.75D;
+	/** 冲刺接触扫掠盒外扩，包含擦碰。 */
+	private static final double DASH_CONTACT_EPSILON = 0.05D;
+	/** 冲刺接触伤害：总 18 点，其中 10 点无视护甲（经 YaoArmorPiercingDamageSource 单次结算）。 */
+	private static final float DASH_CONTACT_DAMAGE = 18.0F;
+	private static final float DASH_CONTACT_PIERCING = 10.0F;
+	/** 冲刺增益：速度 V = amplifier 4，抗性提升 IV = amplifier 3。 */
+	private static final int DASH_SPEED_AMPLIFIER = 4;
+	private static final int DASH_RESISTANCE_AMPLIFIER = 3;
 	/** Boss 掉落经验：普通生物 1~3 点，boss 一次给 500 点。 */
 	private static final int BOSS_XP_REWARD = 500;
 	/** 空闲游走：始终保持与玩家至少 16 格；32 格内站定注视，>32 格靠近，>48 格传送，落点约 20 格。 */
@@ -205,12 +229,24 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	private final SonicCycle bossSonicCycle = new SonicCycle();
 	/** 下一次允许吐口水的世界时间，各阶段共用一套冷却。 */
 	private long nextSpitTick;
-	/** 当前速度等级（-1 无 / 0 速度 I / 1 速度 II / 2 速度 III）。 */
+	/** 当前速度等级（-1 无 / 0 速度 I / 1 速度 II / 2 速度 III / 4 冲刺的速度 V）。 */
 	private int speedLevel = -1;
 	/** 下一次允许尝试传送的世界时间。 */
 	private long nextTeleportTick;
 	/** Boss 血条：标题取实体显示名，进度跟随当前血量，只发给正在追踪本实体的玩家。 */
 	private final BossBarView bossBar = new BossBarView(this.getDisplayName());
+	/** 无伤声波：按当前目标计 60 秒无实际伤害，实际命中 2 次退出（纯逻辑有单测）。 */
+	private final SonicBarrage sonicBarrage = new SonicBarrage();
+	/** 追击停滞 10 秒触发冲刺、最长 30 秒（纯逻辑有单测）。 */
+	private final DashState dashState = new DashState();
+	/** 进入 Boss 的 5³ 与进入阶段 4 的 7³ 各有独立 45 秒冷却（内存态，不写 NBT）。 */
+	private final ClearCooldown clearCooldown = new ClearCooldown();
+	/** 本次冲刺锁定的玩家 UUID；目标变化/失效即结束。 */
+	private UUID dashTarget;
+	/** 本次冲刺挂上的抗性提升 IV 是否由本机制持有，结束时只移除它。 */
+	private boolean dashResistanceApplied;
+	/** 本 tick 的移动扫掠是否碰到了当前冲刺目标（travel 内写入，tick 末尾结束冲刺）。 */
+	private boolean dashTouchedTarget;
 
 	public YaoYongshouEntity(EntityType<? extends PathAwareEntity> entityType, World world) {
 		super(entityType, world);
@@ -283,7 +319,15 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 				this.enterBossForm();
 			}
 		}
+		int previousPhase = this.phase;
 		this.phase = this.combatPhaseFor(ratio);
+		if (previousPhase != this.phase) {
+			debug("PHASE {} -> {} hp={}", previousPhase, this.phase, this.getHealth());
+		}
+		if (this.bossForm && previousPhase < CombatProfile.PHASE_COUNT && this.phase >= CombatProfile.PHASE_COUNT) {
+			// 已在 Boss 形态中：从阶段 2/3 跌破 30% 首次进入阶段 4，尝试 7×7×7 清场（自己的 45 秒冷却）
+			this.tryClearPhase4(this.getWorld().getTime());
+		}
 		this.updateFormAttributes();
 		this.updatePhaseBuffs();
 		this.updatePhase4Trigger(ratio);
@@ -323,6 +367,12 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.updateFormAttributes();
 		this.updatePhaseBuffs();
 		EntityParticles.bossForm(this);
+		long now = this.getWorld().getTime();
+		this.tryClearBossEntry(now);
+		if (this.phase >= CombatProfile.PHASE_COUNT) {
+			// 血量已 ≤30% 直接进入 Boss：同一瞬间先结算 5³，再结算 7³（两种清场各自判冷却）
+			this.tryClearPhase4(now);
+		}
 		debug("BOSS form enter hp={} phase={}", this.getHealth(), this.phase);
 	}
 
@@ -344,6 +394,74 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.bossBar.hide();
 		debug("BOSS form exit hp={} armor={}", this.getHealth(),
 				this.getAttributeValue(EntityAttributes.GENERIC_ARMOR));
+	}
+
+	/**
+	 * 进入 Boss 形态的 5×5×5 清场：独立 45 秒（900 tick）冷却，只有实际触发才重置。
+	 * 中心为支撑块上方第 3 格；区域不含支撑块本身。
+	 */
+	private void tryClearBossEntry(long now) {
+		if (this.clearCooldown.tryBoss(now)) {
+			int cleared = this.clearAreaAboveSupport(ClearArea.BOSS_HALF_EXTENT,
+					ClearArea.BOSS_CENTER_ABOVE_SUPPORT);
+			debug("CLEAR boss cleared={} support={}", cleared, this.supportBlockPos());
+		} else {
+			debug("CLEAR boss skipped now={} readyAt={}", now, this.clearCooldown.bossReadyAt());
+		}
+	}
+
+	/**
+	 * 进入阶段 4 的 7×7×7 清场：与 Boss 清场互相独立的 45 秒冷却，只有实际触发才重置；
+	 * 不受阶段 4 增益的 1200 tick 冷却影响。中心为支撑块上方第 4 格；区域不含支撑块本身。
+	 */
+	private void tryClearPhase4(long now) {
+		if (this.clearCooldown.tryPhase4(now)) {
+			int cleared = this.clearAreaAboveSupport(ClearArea.PHASE4_HALF_EXTENT,
+					ClearArea.PHASE4_CENTER_ABOVE_SUPPORT);
+			debug("CLEAR phase4 cleared={} support={}", cleared, this.supportBlockPos());
+		} else {
+			debug("CLEAR phase4 skipped now={} readyAt={}", now, this.clearCooldown.phase4ReadyAt());
+		}
+	}
+
+	/** 支撑块：碰撞箱底面正下方的那一格（脚站在方块顶面时就是脚下方块，不含脚下承重地面）。 */
+	private BlockPos supportBlockPos() {
+		return BlockPos.ofFloored(this.getX(), this.getBoundingBox().minY - 1.0E-4D, this.getZ());
+	}
+
+	/** 把相对支撑块偏移区域内的可破坏非流体方块清为空气，不掉落任何物品；返回清除数量。 */
+	private int clearAreaAboveSupport(int halfExtent, int centerAboveSupport) {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return 0;
+		}
+		BlockPos support = this.supportBlockPos();
+		int cleared = 0;
+		for (ClearArea.Offset offset : ClearArea.region(halfExtent, centerAboveSupport)) {
+			BlockPos pos = support.add(offset.x(), offset.y(), offset.z());
+			if (!serverWorld.isInBuildLimit(pos) || !serverWorld.getWorldBorder().contains(pos)) {
+				continue;
+			}
+			if (breakWithoutDrops(serverWorld, pos, serverWorld.getBlockState(pos))) {
+				cleared++;
+			}
+		}
+		return cleared;
+	}
+
+	/**
+	 * 清场与冲刺清障共用：只清可破坏（硬度 ≥0）、非空气、不含任何流体（水/岩浆/含水方块都保留）的方块；
+	 * 直接写空气并带 SKIP_DROPS，不掉落物品也不掉容器/方块实体内容物。
+	 */
+	private static boolean breakWithoutDrops(ServerWorld world, BlockPos pos, BlockState state) {
+		if (state.isAir() || !state.getFluidState().isEmpty() || state.getHardness(world, pos) < 0.0F) {
+			return false;
+		}
+		// 方块实体（箱子、漏斗、木桶等）的原版 onStateReplaced 往往不看 SKIP_DROPS 直接散落内容物；
+		// 先丢弃方块实体本身（不触发掉落），再写空气，保证容器内容物也绝不掉落。
+		if (state.hasBlockEntity()) {
+			world.removeBlockEntity(pos);
+		}
+		return world.setBlockState(pos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
 	}
 
 	/**
@@ -440,13 +558,28 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 
 	/** Boss 阶段常驻：阶段 2+ 抗性提升 I（直到不再是 Boss），阶段 3+ 再加力量 I。 */
 	private void updatePhaseBuffs() {
-		if (this.bossForm) {
-			if (this.ensureInfiniteEffect(StatusEffects.RESISTANCE)) {
-				this.resistanceBuff = true;
+		if (this.isDashing()) {
+			// 冲刺期间：抗性提升 IV（amplifier 3）覆盖常驻抗性 I，直到冲刺结束
+			if (this.ensureInfiniteAmplifier(StatusEffects.RESISTANCE, DASH_RESISTANCE_AMPLIFIER)) {
+				this.dashResistanceApplied = true;
 			}
-		} else if (this.resistanceBuff) {
-			this.removeStatusEffect(StatusEffects.RESISTANCE);
-			this.resistanceBuff = false;
+		} else {
+			if (this.dashResistanceApplied) {
+				StatusEffectInstance current = this.getStatusEffect(StatusEffects.RESISTANCE);
+				if (current != null && current.getDuration() == StatusEffectInstance.INFINITE
+						&& current.getAmplifier() == DASH_RESISTANCE_AMPLIFIER) {
+					this.removeStatusEffect(StatusEffects.RESISTANCE);
+				}
+				this.dashResistanceApplied = false;
+			}
+			if (this.bossForm) {
+				if (this.ensureInfiniteEffect(StatusEffects.RESISTANCE)) {
+					this.resistanceBuff = true;
+				}
+			} else if (this.resistanceBuff) {
+				this.removeStatusEffect(StatusEffects.RESISTANCE);
+				this.resistanceBuff = false;
+			}
 		}
 		if (this.phase >= 3) {
 			if (this.ensureInfiniteEffect(StatusEffects.STRENGTH)) {
@@ -469,6 +602,23 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 					false, false, true));
 		}
 		return current.getDuration() == StatusEffectInstance.INFINITE && current.getAmplifier() == 0;
+	}
+
+	/**
+	 * 确保目标效果是无限时长的指定 amplifier（冲刺的临时增益用）；已有同级无限效果返回 true，
+	 * 否则添加/升级。返回 addStatusEffect 的真实结果。
+	 */
+	private boolean ensureInfiniteAmplifier(RegistryEntry<StatusEffect> effect, int amplifier) {
+		StatusEffectInstance current = this.getStatusEffect(effect);
+		if (current != null && current.getDuration() == StatusEffectInstance.INFINITE
+				&& current.getAmplifier() == amplifier) {
+			return true;
+		}
+		if (current != null) {
+			this.removeStatusEffect(effect);
+		}
+		return this.addStatusEffect(new StatusEffectInstance(effect, StatusEffectInstance.INFINITE, amplifier,
+				false, false, true));
 	}
 
 	/** 只移除本机制挂上的力量/抗性（退回普通形态时调用）。 */
@@ -567,6 +717,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		}
 		PlayerEntity target = this.resolveBossTarget();
 		if (target == null) {
+			this.sonicBarrage.observe(null);
 			this.stopSonicMode();
 			this.bossSonicCycle.reset();
 			this.setTarget(null);
@@ -575,9 +726,15 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		}
 		this.revengeMode = false;
 		this.revengeShots = 0;
+		this.sonicBarrage.observe(target.getUuid());
 		if (this.getTarget() != target) {
 			// 换目标：setTarget 在射程内会立刻补一枪
 			this.setTarget(target);
+		}
+		if (this.isSonicBarrageActive()) {
+			// 60 秒无实际伤害：只放声波并站定，直到实际命中 2 次或目标失效
+			this.updateSonicBarrageAttack(target);
+			return;
 		}
 		double distanceSquared = this.squaredDistanceTo(target);
 		// 走位：超过追停距离才靠近，否则站定；阶段 3/4 永不脱锁。
@@ -623,6 +780,11 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 
 	/** 移动速度：空闲游走 III；阶段 1 无基础速度、追逐 I；阶段 2+ 基础 I、追逐 II；阶段 4 >64 格追逐 III。 */
 	private void updateMovementSpeed() {
+		if (this.isDashing()) {
+			// 冲刺期间固定速度 V（amplifier 4），直到冲刺结束再恢复常规速度等级
+			this.setSpeedLevel(DASH_SPEED_AMPLIFIER);
+			return;
+		}
 		LivingEntity target = this.getTarget();
 		int desired;
 		if (target == null) {
@@ -952,6 +1114,20 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	@Override
 	public void readCustomDataFromNbt(NbtCompound nbt) {
 		super.readCustomDataFromNbt(nbt);
+		// 无伤声波/冲刺/清场冷却是纯内存状态，不随 NBT 保留；读档后从干净状态开始
+		this.sonicBarrage.reset();
+		this.dashState.endDash();
+		this.dashTarget = null;
+		this.dashTouchedTarget = false;
+		this.dashResistanceApplied = false;
+		if (!this.getWorld().isClient()) {
+			// 若存档时正在冲刺，速度/抗性效果可能被原版存进 NBT：清掉残留的抗性提升 IV，交给常规增益重建
+			StatusEffectInstance staleResistance = this.getStatusEffect(StatusEffects.RESISTANCE);
+			if (staleResistance != null && staleResistance.getAmplifier() == DASH_RESISTANCE_AMPLIFIER
+					&& staleResistance.getDuration() == StatusEffectInstance.INFINITE) {
+				this.removeStatusEffect(StatusEffects.RESISTANCE);
+			}
+		}
 		this.bossForm = nbt.getBoolean("BossForm");
 		this.bossFormDormant = nbt.getBoolean("BossFormDormant");
 		this.noTargetTicks = 0;
@@ -999,6 +1175,10 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	@Override
 	public void onDeath(DamageSource source) {
 		super.onDeath(source);
+		this.sonicBarrage.reset();
+		if (!this.getWorld().isClient() && this.dashState.isDashing()) {
+			this.finishDash("death");
+		}
 		// 死亡动画期间就收起血条，别在屏幕上留一条空血条
 		if (!this.getWorld().isClient()) {
 			this.bossBar.clear();
@@ -1429,42 +1609,28 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		long now = world.getTime();
 		this.forgetInvalidPlayers();
 		this.decayAnger(now);
-		if (this.bossForm) {
-			// Boss 阶段不靠声音积累愤怒；只从挑衅者中硬锁当前/最近目标
-			this.updateBossCombat(now);
-		} else {
-			// 目标死亡/被移除就立刻收手，别对着尸体重启战斗
-			LivingEntity currentTarget = this.getTarget();
-			if (currentTarget != null && !currentTarget.isAlive()) {
-				this.setTarget(null);
-				this.revengeMode = false;
-				this.revengeShots = 0;
+		if (this.isDashing()) {
+			// travel() 已在 super.tick() 里执行完本 tick 的冲刺移动与接触；这里推进计时并判定结束
+			this.updateDash(now);
+		}
+		if (!this.isDashing()) {
+			this.updateSonicBarrageClock();
+			if (this.bossForm) {
+				// Boss 阶段不靠声音积累愤怒；只从挑衅者中硬锁当前/最近目标
+				this.updateBossCombat(now);
+			} else {
+				this.tickNonBossCombat(now);
 			}
-			// 反击超时：5 秒内一次都没打出去就放弃，避免目标被永久粘住
-			if (this.revengeMode && now > this.revengeDeadline) {
-				this.revengeMode = false;
-				this.revengeShots = 0;
-				this.setAttacker(null);
-				this.setTarget(null);
+			if (!this.isDashing()) {
+				this.tryStartDash(now);
 			}
-			this.updateAngerBehavior(now);
-			if (this.sonicMode) {
-				this.updateSonicMode(now);
-			}
-			LivingEntity chaseTarget = this.getTarget();
-			if (chaseTarget instanceof PlayerEntity player
-					&& this.squaredDistanceTo(player) > MAX_CHASE_RANGE_SQUARED) {
-				// 阶段 1 目标跑出 24 格就放弃
-				this.setTarget(null);
-			}
-			this.updateIdleFollow(now);
 		}
 		this.updateBossFormRevert();
 		this.updateOutOfCombatRegen(now);
 		this.updateMovementSpeed();
 		EntityParticles.speedTrail(this);
 		// 非 Boss 且不在战斗中（无目标）被注视：取消寻路，原地不动；战斗时不生效
-		if (!this.bossForm && this.getTarget() == null && this.isWatchedByPlayer()) {
+		if (!this.isDashing() && !this.bossForm && this.getTarget() == null && this.isWatchedByPlayer()) {
 			this.getNavigation().stop();
 			if (now - this.lastGazeLogTick >= 20L) {
 				this.lastGazeLogTick = now;
@@ -1472,6 +1638,350 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			}
 		}
 		this.updateCuriosityLook(now);
+	}
+
+	/** 非 Boss（阶段 1）每 tick 战斗编排：反击超时、愤怒档位、旧声波/口水和空闲跟随；无伤声波随时可覆盖。 */
+	private void tickNonBossCombat(long now) {
+		// 目标死亡/被移除就立刻收手，别对着尸体重启战斗
+		LivingEntity currentTarget = this.getTarget();
+		if (currentTarget != null && !currentTarget.isAlive()) {
+			this.setTarget(null);
+			this.revengeMode = false;
+			this.revengeShots = 0;
+			this.sonicBarrage.observe(null);
+		}
+		if (this.isSonicBarrageActive()) {
+			PlayerEntity target = this.currentPlayerTarget();
+			if (target != null) {
+				// 无伤声波：只放声波并站定；不因愤怒回落/距离>24/反击超时结束，直到命中小于2次或目标失效
+				this.updateSonicBarrageAttack(target);
+				return;
+			}
+			this.sonicBarrage.observe(null);
+		}
+		// 反击超时：5 秒内一次都没打出去就放弃，避免目标被永久粘住
+		if (this.revengeMode && now > this.revengeDeadline) {
+			this.revengeMode = false;
+			this.revengeShots = 0;
+			this.setAttacker(null);
+			this.setTarget(null);
+			this.sonicBarrage.observe(null);
+		}
+		this.updateAngerBehavior(now);
+		// 目标可能刚被愤怒/反击选定或清空：同步给无伤声波状态机，换目标即清零计时与计数
+		PlayerEntity newTarget = this.currentPlayerTarget();
+		this.sonicBarrage.observe(newTarget == null ? null : newTarget.getUuid());
+		if (this.sonicMode) {
+			this.updateSonicMode(now);
+		}
+		LivingEntity chaseTarget = this.getTarget();
+		if (chaseTarget instanceof PlayerEntity player
+				&& this.squaredDistanceTo(player) > MAX_CHASE_RANGE_SQUARED) {
+			// 阶段 1 目标跑出 24 格就放弃（无伤声波状态已在上方提前返回，不受此限制）
+			this.setTarget(null);
+			this.sonicBarrage.observe(null);
+		}
+		this.updateIdleFollow(now);
+	}
+
+	/** 当前 getTarget() 若是仍有效的在线存活非旁观玩家则返回它，否则 null。 */
+	private PlayerEntity currentPlayerTarget() {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return null;
+		}
+		if (!(this.getTarget() instanceof PlayerEntity player)) {
+			return null;
+		}
+		return isValidPlayer(serverWorld, player) ? player : null;
+	}
+
+	/**
+	 * 无伤声波计时：冲刺期间由调用方跳过（暂停）；其余每服务端 tick 同步当前玩家目标并推进一次。
+	 * 目标切换/失效时 observe 会把 60 秒计时与命中次数清零。
+	 */
+	private void updateSonicBarrageClock() {
+		if (!this.isAlive()) {
+			this.sonicBarrage.observe(null);
+			return;
+		}
+		PlayerEntity target = this.currentPlayerTarget();
+		this.sonicBarrage.observe(target == null ? null : target.getUuid());
+		boolean wasActive = this.sonicBarrage.isActive();
+		boolean active = this.sonicBarrage.advance();
+		if (active && !wasActive) {
+			debug("SONIC barrage enter target={} ticks={}",
+					target == null ? "-" : target.getName().getString(), this.sonicBarrage.noDamageTicks());
+		}
+	}
+
+	/**
+	 * 无伤声波攻击状态：沿用该形态的 SonicCycle 与 fireSonicBoom（按当前阶段伤害），
+	 * 无视距离档只放声波，原地站定（停寻路、水平速度清零、只转身面向目标）。
+	 */
+	private void updateSonicBarrageAttack(PlayerEntity target) {
+		this.getNavigation().stop();
+		Vec3d velocity = this.getVelocity();
+		this.setVelocity(0.0D, velocity.y, 0.0D);
+		SonicCycle cycle = this.bossForm ? this.bossSonicCycle : this.sonicCycle;
+		if (cycle.isIdle()) {
+			this.playSound(ModSounds.SONIC_CHARGE, 3.0F, 1.0F);
+		}
+		this.faceTarget(target);
+		if (cycle.tick()) {
+			boolean hit = this.fireSonicBoom(target, this.sonicDamage());
+			debug("SONIC barrage fire dist={} phase={} hit={} active={} hits={}",
+					(int) Math.sqrt(this.squaredDistanceTo(target)), this.phase, hit,
+					this.sonicBarrage.isActive(), this.sonicBarrage.hits());
+		}
+	}
+
+	/**
+	 * 姚永寿对玩家造成实际伤害的统一出口（近战/口水/声波/冲刺接触各自在 damage() 返回 true 后调用）：
+	 * 任意实际伤害重置对当前目标的 60 秒计时；只有声波实际命中在无伤声波状态中计数，满 2 次退出。
+	 */
+	void onDealtDamageToPlayer(PlayerEntity player, boolean sonic) {
+		boolean wasActive = this.sonicBarrage.isActive();
+		this.sonicBarrage.onDamageDealt(player.getUuid(), sonic);
+		if (wasActive && !this.sonicBarrage.isActive()) {
+			debug("SONIC barrage exit target={} hits={}", player.getName().getString(), SonicBarrage.REQUIRED_HITS);
+		}
+	}
+
+	/** 只读：当前是否处于冲刺（服务端内存态）。 */
+	public boolean isDashing() {
+		return this.dashState.isDashing();
+	}
+
+	/** 只读：当前是否处于 60 秒无实际伤害触发的声波攻击状态。 */
+	public boolean isSonicBarrageActive() {
+		return this.sonicBarrage.isActive();
+	}
+
+	/** 当前是否满足“主动追击当前玩家目标”：Boss 超出追停距离；阶段 1 超出 5 格近战距离。 */
+	private boolean isActivelyChasing(PlayerEntity target) {
+		double distanceSquared = this.squaredDistanceTo(target);
+		if (this.bossForm) {
+			return distanceSquared > this.chaseStopRangeSquared();
+		}
+		return distanceSquared > this.meleeRangeSquared();
+	}
+
+	/** 未冲刺时每 tick 喂给 DashState：只有主动追击且无伤声波未激活才累计 200 tick 滑动窗口。 */
+	private void tryStartDash(long now) {
+		if (!this.isAlive() || this.isDashing()) {
+			return;
+		}
+		PlayerEntity target = this.currentPlayerTarget();
+		boolean chasing = !this.isSonicBarrageActive() && target != null && this.isActivelyChasing(target);
+		if (this.dashState.tickChase(chasing, this.getX(), this.getZ())) {
+			this.beginDash(target, now);
+		}
+	}
+
+	/** 触发冲刺：锁定目标、打断蓄力中的声波（不发射）、立即挂上速度 V 与抗性提升 IV。 */
+	private void beginDash(PlayerEntity target, long now) {
+		this.dashTarget = target.getUuid();
+		this.dashTouchedTarget = false;
+		this.bossSonicCycle.reset();
+		this.sonicCycle.reset();
+		this.getNavigation().stop();
+		this.setVelocity(Vec3d.ZERO);
+		this.updatePhaseBuffs();
+		this.updateMovementSpeed();
+		debug("DASH start target={} dist2={} phase={} now={}", target.getName().getString(),
+				(int) this.squaredDistanceTo(target), this.phase, now);
+	}
+
+	/** 冲刺中的服务端 tick 判定：死亡/目标失效/已接触目标立即结束；否则累计 tick 数，满 600 超时结束。 */
+	private void updateDash(long now) {
+		if (!this.isAlive()) {
+			this.finishDash("death");
+			return;
+		}
+		PlayerEntity target = this.currentDashTarget();
+		if (target == null) {
+			this.finishDash("target_lost");
+			return;
+		}
+		if (this.dashTouchedTarget) {
+			this.finishDash("caught");
+			return;
+		}
+		int ticks = this.dashState.tickDash();
+		if (ticks >= DashState.MAX_DASH_TICKS) {
+			this.finishDash("timeout");
+		}
+	}
+
+	/** 本次冲刺锁定的玩家仍是当前目标、在线、存活、非旁观且未换维度时返回它，否则 null。 */
+	private PlayerEntity currentDashTarget() {
+		if (this.dashTarget == null || !(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return null;
+		}
+		if (!(this.getTarget() instanceof PlayerEntity player)) {
+			return null;
+		}
+		if (!this.dashTarget.equals(player.getUuid()) || !isValidPlayer(serverWorld, player)) {
+			return null;
+		}
+		return player;
+	}
+
+	/** 结束冲刺：停止状态、清除冲刺挂上的抗性提升 IV、恢复常规阶段增益与速度等级，并重置停滞窗口。 */
+	private void finishDash(String reason) {
+		int elapsed = this.dashState.dashTicks();
+		boolean wasDashing = this.dashState.isDashing();
+		this.dashState.endDash();
+		this.dashTarget = null;
+		this.dashTouchedTarget = false;
+		if (this.dashResistanceApplied) {
+			StatusEffectInstance current = this.getStatusEffect(StatusEffects.RESISTANCE);
+			if (current != null && current.getAmplifier() == DASH_RESISTANCE_AMPLIFIER
+					&& current.getDuration() == StatusEffectInstance.INFINITE) {
+				this.removeStatusEffect(StatusEffects.RESISTANCE);
+			}
+			this.dashResistanceApplied = false;
+		}
+		if (this.isAlive()) {
+			this.updatePhaseBuffs();
+			this.updateMovementSpeed();
+		} else {
+			this.setSpeedLevel(-1);
+		}
+		if (wasDashing) {
+			debug("DASH end reason={} ticks={}", reason, elapsed);
+		}
+	}
+
+	/**
+	 * 冲刺期间接管移动：不走寻路，按子步持续朝当前目标修正方向，固定水平 0.6 格/tick、向下贴地吸附；
+	 * 正常 move 被挡时先按碰撞形状扫掠清障再重试；最后用本 tick 实际经过的碰撞箱并集结算接触伤害。
+	 */
+	@Override
+	public void travel(Vec3d movementInput) {
+		if (this.isDashing() && this.getWorld() instanceof ServerWorld) {
+			this.travelDash();
+			return;
+		}
+		super.travel(movementInput);
+	}
+
+	private void travelDash() {
+		this.dashTouchedTarget = false;
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return;
+		}
+		PlayerEntity target = this.currentDashTarget();
+		Box swept = this.getBoundingBox();
+		if (target != null) {
+			boolean touched = swept.expand(DASH_CONTACT_EPSILON).intersects(target.getBoundingBox());
+			double perSubstep = DASH_SPEED_PER_TICK / DASH_SUBSTEPS;
+			double dropPerSubstep = DASH_GROUND_SNAP_PER_TICK / DASH_SUBSTEPS;
+			for (int i = 0; i < DASH_SUBSTEPS && !touched; i++) {
+				double dx = target.getX() - this.getX();
+				double dz = target.getZ() - this.getZ();
+				double horizontal = Math.sqrt(dx * dx + dz * dz);
+				if (horizontal < 1.0E-4D) {
+					break;
+				}
+				// 每个子步重新指向目标当前位置；接近中心时不超过剩余水平距离，避免越过目标打转
+				double step = Math.min(perSubstep, horizontal);
+				double moveX = dx / horizontal * step;
+				double moveZ = dz / horizontal * step;
+				Vec3d before = this.getPos();
+				this.move(MovementType.SELF, new Vec3d(moveX, -dropPerSubstep, moveZ));
+				double movedX = this.getX() - before.x;
+				double movedZ = this.getZ() - before.z;
+				double moved = Math.sqrt(movedX * movedX + movedZ * movedZ);
+				if (moved < step * 0.9D) {
+					// 正常 move（含原版上 1 格台阶）被挡住：只清实际与前进扫掠盒相交的挡路方块后重试
+					this.clearDashObstacles(moveX, moveZ);
+					this.move(MovementType.SELF, new Vec3d(moveX, -dropPerSubstep, moveZ));
+				}
+				swept = swept.union(this.getBoundingBox());
+				touched = swept.expand(DASH_CONTACT_EPSILON).intersects(target.getBoundingBox());
+			}
+		}
+		// 冲刺不结算摔伤；清掉残余速度，交给下一 tick 的子步移动接管
+		this.fallDistance = 0.0F;
+		this.setVelocity(Vec3d.ZERO);
+		Box contact = swept.expand(DASH_CONTACT_EPSILON);
+		for (ServerPlayerEntity player : serverWorld.getPlayers()) {
+			if (!player.isAlive() || player.isSpectator() || !contact.intersects(player.getBoundingBox())) {
+				continue;
+			}
+			boolean isTarget = target != null && player.getUuid().equals(target.getUuid());
+			this.damageByDashContact(player);
+			if (isTarget) {
+				this.dashTouchedTarget = true;
+			}
+		}
+	}
+
+	/** 冲刺接触伤害：新建 hush:yao_dash + 单次穿甲伤害源 18 点（10 点无视护甲），走原版无敌帧。 */
+	private void damageByDashContact(PlayerEntity player) {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return;
+		}
+		RegistryEntry<DamageType> type = serverWorld.getRegistryManager().get(RegistryKeys.DAMAGE_TYPE)
+				.entryOf(DASH_DAMAGE_TYPE);
+		DamageSource source = new YaoArmorPiercingDamageSource(type, this, this, DASH_CONTACT_PIERCING);
+		if (player.damage(source, DASH_CONTACT_DAMAGE)) {
+			this.onDealtDamageToPlayer(player, false);
+			debug("DASH contact hit player={} dmg={} pierce={}", player.getName().getString(),
+					DASH_CONTACT_DAMAGE, DASH_CONTACT_PIERCING);
+		}
+	}
+
+	/**
+	 * 冲刺清障：只处理碰撞形状与「当前碰撞箱沿本子步方向扫掠盒」相交的可破坏非流体方块，
+	 * 用 breakWithoutDrops 变空气不掉落；脚下方/支撑地面只有在其碰撞形状与盒体相交时才会涉及，
+	 * 而可正常走上的台阶/坡面在 move 阶段已成功，不会进入这里。
+	 */
+	private int clearDashObstacles(double stepX, double stepZ) {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return 0;
+		}
+		Box sweep = this.getBoundingBox().stretch(stepX, 0.0D, stepZ);
+		int minX = MathHelper.floor(sweep.minX) - 1;
+		int maxX = MathHelper.floor(sweep.maxX) + 1;
+		int minY = MathHelper.floor(sweep.minY) - 1;
+		int maxY = MathHelper.floor(sweep.maxY) + 1;
+		int minZ = MathHelper.floor(sweep.minZ) - 1;
+		int maxZ = MathHelper.floor(sweep.maxZ) + 1;
+		int cleared = 0;
+		for (int x = minX; x <= maxX; x++) {
+			for (int y = minY; y <= maxY; y++) {
+				for (int z = minZ; z <= maxZ; z++) {
+					BlockPos pos = new BlockPos(x, y, z);
+					BlockState state = serverWorld.getBlockState(pos);
+					if (state.isAir()) {
+						continue;
+					}
+					VoxelShape shape = state.getCollisionShape(serverWorld, pos);
+					if (shape.isEmpty()) {
+						continue;
+					}
+					boolean intersects = false;
+					for (Box part : shape.getBoundingBoxes()) {
+						if (part.offset(x, y, z).intersects(sweep)) {
+							intersects = true;
+							break;
+						}
+					}
+					if (!intersects) {
+						continue;
+					}
+					if (breakWithoutDrops(serverWorld, pos, state)) {
+						cleared++;
+					}
+				}
+			}
+		}
+		if (cleared > 0) {
+			debug("DASH clear blocks={}", cleared);
+		}
+		return cleared;
 	}
 
 	/** 好奇：冷静时把视线转向声源；玩家注视由 {@code CalmLookAtEntityGoal} 让位。 */
@@ -1543,10 +2053,10 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	}
 
 	/** 原版监守者声波：胸口的粒子束 + 按阶段伤害（全额无视护甲）+ 击退，只结算给锁定目标。 */
-	private void fireSonicBoom(PlayerEntity target, float damage) {
+	private boolean fireSonicBoom(PlayerEntity target, float damage) {
 		World world = this.getWorld();
-		if (world.isClient()) {
-			return;
+		if (world.isClient() || this.isDashing()) {
+			return false;
 		}
 		Vec3d start = this.getPos().add(0.0D, this.getHeight() * 0.6D, 0.0D);
 		Vec3d delta = target.getEyePos().subtract(start);
@@ -1560,13 +2070,17 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			}
 		}
 		this.playSound(ModSounds.SONIC_BOOM, 3.0F, 1.0F);
-		if (target.damage(world.getDamageSources().sonicBoom(this), damage)) {
+		boolean hit = target.damage(world.getDamageSources().sonicBoom(this), damage);
+		if (hit) {
 			double resistance = 1.0D - target.getAttributeValue(EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE);
 			double horizontal = 2.5D * resistance;
 			double vertical = 0.5D * resistance;
 			target.addVelocity(direction.getX() * horizontal, direction.getY() * vertical,
 					direction.getZ() * horizontal);
+			// 声波实际命中：重置 60 秒计时；在无伤声波状态中计入 2 次（创造/免疫不算）
+			this.onDealtDamageToPlayer(target, true);
 		}
+		return hit;
 	}
 
 	/** 开火/开炮前把身体和头都转向目标。 */
@@ -1632,7 +2146,8 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		// 第一次锁定的瞬间就先打一枪：看得见、在射程内且冷却已好，就不等原版的开火倒计时
 		double spitRange = CombatProfile.spitRange(this.phase);
 		long now = this.getWorld().getTime();
-		if (now >= this.nextSpitTick && !this.isSonicCharging() && this.squaredDistanceTo(target) <= spitRange * spitRange
+		if (now >= this.nextSpitTick && !this.isSonicCharging() && !this.isDashing() && !this.isSonicBarrageActive()
+				&& this.squaredDistanceTo(target) <= spitRange * spitRange
 				&& this.getVisibilityCache().canSee(target)) {
 			// 只在真的发射后记冷却；5 格内只准近战，不能白占一次冷却
 			if (this.tryShootAt(target)) {
@@ -1708,6 +2223,10 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		if (this.getWorld().isClient() || !this.isAlive() || target == null || !target.isAlive()) {
 			return false;
 		}
+		// 冲刺与无伤声波状态禁用口水（无伤声波只放声波，冲刺禁用一切攻击）
+		if (this.isDashing() || this.isSonicBarrageActive()) {
+			return false;
+		}
 		double distanceSquared = this.squaredDistanceTo(target);
 		// 近距离只准近战
 		if (distanceSquared <= this.meleeRangeSquared()) {
@@ -1777,6 +2296,10 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	 */
 	@Override
 	public boolean tryAttack(Entity target) {
+		// 冲刺禁用一切攻击；无伤声波状态只放声波。挥击动画、扬尘、伤害都不触发
+		if (this.isDashing() || this.isSonicBarrageActive()) {
+			return false;
+		}
 		boolean hit;
 		if (target instanceof LivingEntity livingTarget) {
 			RegistryEntry<DamageType> type = this.getWorld().getRegistryManager()
@@ -1785,6 +2308,9 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			// 读取最终攻击力而不是表值：阶段 3/4 的常驻力量 I（以及外部力量/虚弱）必须实际影响近战伤害
 			float damage = (float) this.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE);
 			hit = livingTarget.damage(source, damage);
+			if (hit && livingTarget instanceof PlayerEntity player) {
+				this.onDealtDamageToPlayer(player, false);
+			}
 		} else {
 			hit = super.tryAttack(target);
 		}

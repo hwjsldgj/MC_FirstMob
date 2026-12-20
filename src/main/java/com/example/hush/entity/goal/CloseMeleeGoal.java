@@ -21,15 +21,20 @@ public class CloseMeleeGoal extends MeleeAttackGoal {
 		return target != null && this.yao.squaredDistanceTo(target) <= this.yao.meleeRangeSquared();
 	}
 
+	/** 声波蓄力、无伤声波攻击或冲刺期间都不抢控制权。 */
+	private boolean attackDisabled() {
+		return this.yao.isSonicCharging() || this.yao.isDashing() || this.yao.isSonicBarrageActive();
+	}
+
 	@Override
 	public boolean canStart() {
-		// 声波蓄力中不抢控制权：先把这一发打完
-		return !this.yao.isSonicCharging() && this.targetInMeleeRange() && super.canStart();
+		// 声波蓄力中不抢控制权：先把这一发打完；冲刺/无伤声波期间禁用近战
+		return !this.attackDisabled() && this.targetInMeleeRange() && super.canStart();
 	}
 
 	@Override
 	public boolean shouldContinue() {
 		// 目标一退出 5 格马上撒手，把控制权还给远程
-		return !this.yao.isSonicCharging() && this.targetInMeleeRange() && super.shouldContinue();
+		return !this.attackDisabled() && this.targetInMeleeRange() && super.shouldContinue();
 	}
 }

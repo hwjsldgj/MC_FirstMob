@@ -13,13 +13,17 @@ public class IdleWanderGoal extends WanderAroundFarGoal {
 		this.yao = yao;
 	}
 
+	private boolean unavailable() {
+		return this.yao.isDashing() || this.yao.isSonicBarrageActive();
+	}
+
 	@Override
 	public boolean canStart() {
-		return !this.yao.shouldStandStill() && super.canStart();
+		return !this.unavailable() && !this.yao.shouldStandStill() && super.canStart();
 	}
 
 	@Override
 	public boolean shouldContinue() {
-		return !this.yao.shouldStandStill() && super.shouldContinue();
+		return !this.unavailable() && !this.yao.shouldStandStill() && super.shouldContinue();
 	}
 }

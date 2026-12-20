@@ -14,8 +14,26 @@ public class LockAwareProjectileAttackGoal extends ProjectileAttackGoal {
 		this.yao = yao;
 	}
 
+	/** 冲刺禁用一切攻击；无伤声波只放声波、不走近也不吐口水。 */
+	private boolean attackDisabled() {
+		return this.yao.isDashing() || this.yao.isSonicBarrageActive();
+	}
+
+	@Override
+	public boolean canStart() {
+		return !this.attackDisabled() && super.canStart();
+	}
+
+	@Override
+	public boolean shouldContinue() {
+		return !this.attackDisabled() && super.shouldContinue();
+	}
+
 	@Override
 	public void tick() {
+		if (this.attackDisabled()) {
+			return;
+		}
 		// Boss 阶段的走位与攻击由实体自己接管，只留视线
 		if (!this.yao.isBossForm()) {
 			super.tick();

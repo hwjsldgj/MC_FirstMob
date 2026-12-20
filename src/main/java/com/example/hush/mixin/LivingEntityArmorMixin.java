@@ -20,6 +20,9 @@ public abstract class LivingEntityArmorMixin {
 	@ModifyVariable(method = "applyArmorToDamage", at = @At("HEAD"), argsOnly = true)
 	private float hush$excludePiercingFromArmor(float amount, DamageSource source) {
 		if (source instanceof YaoArmorPiercingDamageSource piercingSource) {
+			// 先记录入场原始伤害：@ModifyVariable 之后 amount 会变成扣掉穿甲后的值，
+			// RETURN 若拿被改小的 amount 去封顶，穿甲大于剩余伤害时会被截短（如 18 点中 10 穿甲只剩 16 点）。
+			piercingSource.captureArmorInput(amount);
 			return Math.max(0.0F, amount - hush$effectivePiercing(piercingSource, amount));
 		}
 		return amount;
@@ -28,7 +31,8 @@ public abstract class LivingEntityArmorMixin {
 	@Inject(method = "applyArmorToDamage", at = @At("RETURN"), cancellable = true)
 	private void hush$addPiercingBack(DamageSource source, float amount, CallbackInfoReturnable<Float> cir) {
 		if (source instanceof YaoArmorPiercingDamageSource piercingSource) {
-			float piercing = hush$effectivePiercing(piercingSource, amount);
+			float originalAmount = piercingSource.capturedArmorInput(amount);
+			float piercing = hush$effectivePiercing(piercingSource, originalAmount);
 			if (piercing > 0.0F) {
 				cir.setReturnValue(cir.getReturnValue() + piercing);
 			}
