@@ -183,8 +183,13 @@ class Smoke:
         self.check("legacy llama NBT ignored", ok, out)
         self.command("kill @e[tag=hush_legacy]")
 
-    def wait_log_quiet(self, quiet: float = 2.0, timeout: float = 12.0) -> bool:
-        """等到日志里连续 quiet 秒没有 GAZE freeze；超时返回 False（真回归时仍会失败）。"""
+    def gaze_tag(self) -> str:
+        """取日志里最后一次出现的 [Yao#id]，用于把断言锁定到被测实体。"""
+        matches = re.findall(r"\[Yao#(\d+)\]", self.log_since(0))
+        return f"[Yao#{matches[-1]}] " if matches else ""
+
+    def wait_log_quiet(self, quiet: float = 2.0, timeout: float = 12.0, needle: str = "GAZE freeze") -> bool:
+        """等到日志里连续 quiet 秒没有 needle；超时返回 False（真回归时仍会失败）。"""
         deadline = time.time() + timeout
         last_hit = time.time()
         offset = self.log_size()
@@ -192,7 +197,7 @@ class Smoke:
             time.sleep(0.5)
             chunk = self.log_since(offset)
             offset = self.log_size()
-            if "GAZE freeze" in chunk:
+            if needle in chunk:
                 last_hit = time.time()
             elif time.time() - last_hit >= quiet:
                 return True
@@ -219,33 +224,36 @@ class Smoke:
         watched = self.moved_for(4)
         self.check("gaze freeze (no back-off)", watched < 0.5, f"moved {watched:.2f} blocks in 4s")
 
+        needle = f"{self.gaze_tag()}GAZE freeze"
+
+        self.command(f"tp {ENTITY} 0.5 {SURFACE_Y + 1} 0.5")
         self.command(f"player {PLAYER} look at 0.5 {SURFACE_Y + 1.5} 40.5")
         # 旋转生效 + 节流残线落地：等日志真正安静，再量一段窗口
-        settled = self.wait_log_quiet()
+        settled = self.wait_log_quiet(needle=needle)
         offset = self.log_size()
         time.sleep(3)
         self.check("gaze control (unwatched: branch skipped)",
-                   settled and "GAZE freeze" not in self.log_since(offset),
+                   settled and needle not in self.log_since(offset),
                    "no GAZE freeze while looking away" if settled else "GAZE freeze persists after look-away")
 
         # 遮挡：墙后注视不算（SPEC §4.5）；拆墙后要恢复
-        self.command("fill -1 -60 5 2 -55 5 stone")
+        self.command("fill -3 -60 5 4 -52 5 stone")
         self.command(f"player {PLAYER} look at 0.5 {SURFACE_Y + 1.5} 0.5")
-        settled = self.wait_log_quiet()
+        settled = self.wait_log_quiet(needle=needle)
         offset = self.log_size()
         time.sleep(3)
         self.check("gaze occlusion (wall blocks sight)",
-                   settled and "GAZE freeze" not in self.log_since(offset),
+                   settled and needle not in self.log_since(offset),
                    "no GAZE freeze through a wall" if settled else "GAZE freeze persists behind wall")
 
-        self.command("fill -1 -60 5 2 -55 5 air")
+        self.command("fill -3 -60 5 4 -52 5 air")
         pos = self.entity_pos()
         if pos is None:
             self.check("gaze occlusion (wall removed: freeze resumes)", False,
                        "entity position unreadable")
         else:
             self.command(f"player {PLAYER} look at {pos[0]:.1f} {pos[1] + 1.4:.2f} {pos[2]:.1f}")
-            resumed = self.wait_log_contains("GAZE freeze", timeout=12)
+            resumed = self.wait_log_contains(needle, timeout=12)
             self.check("gaze occlusion (wall removed: freeze resumes)", resumed,
                        "GAZE freeze resumes after wall removed")
 
