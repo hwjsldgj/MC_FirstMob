@@ -2,7 +2,7 @@
 
 [![build](https://github.com/hwjsldgj/MC_FirstMob/actions/workflows/build.yml/badge.svg)](https://github.com/hwjsldgj/MC_FirstMob/actions/workflows/build.yml) [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
-[![Releases](https://img.shields.io/github/v/release/hwjsldgj/MC_FirstMob?style=flat-square&label=Releases)](https://github.com/hwjsldgj/MC_FirstMob/releases) [![status](https://img.shields.io/badge/status-in%20development-orange?style=flat-square)](#支持的版本) [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-3C8527?style=flat-square)](#支持的版本) [![Fabric Loader](https://img.shields.io/badge/Fabric%20Loader-0.20.1%2B-DBB15E?style=flat-square)](#支持的版本) [![Fabric API](https://img.shields.io/badge/Fabric%20API-%E2%89%A50.116.17-DBB15E?style=flat-square)](#支持的版本) [![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square)](#支持的版本) [![Environment](https://img.shields.io/badge/Environment-Client%20%2B%20Server-4B5563?style=flat-square)](#支持的版本) [![License](https://img.shields.io/badge/License-All%20Rights%20Reserved-lightgrey?style=flat-square)](LICENSE)
+[![Releases](https://img.shields.io/github/v/release/hwjsldgj/MC_FirstMob?style=flat-square&label=Releases&include_prereleases)](https://github.com/hwjsldgj/MC_FirstMob/releases) [![status](https://img.shields.io/badge/status-beta-orange?style=flat-square)](#支持的版本) [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-3C8527?style=flat-square)](#支持的版本) [![Fabric Loader](https://img.shields.io/badge/Fabric%20Loader-0.20.1%2B-DBB15E?style=flat-square)](#支持的版本) [![Fabric API](https://img.shields.io/badge/Fabric%20API-%E2%89%A50.116.17-DBB15E?style=flat-square)](#支持的版本) [![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square)](#支持的版本) [![Environment](https://img.shields.io/badge/Environment-Client%20%2B%20Server-4B5563?style=flat-square)](#支持的版本) [![License](https://img.shields.io/badge/License-All%20Rights%20Reserved-lightgrey?style=flat-square)](LICENSE)
 
 Minecraft **1.21.1 Fabric** 模组：新增生物「姚永寿」。
 它长着僵尸的样子，行为却像羊驼——会寻路、会走近、会吐口水；血量越低越难缠，按 80% / 60% / 30% 分成四个战斗阶段，近战、口水与监守者声波逐级强化。
@@ -24,7 +24,7 @@ Minecraft **1.21.1 Fabric** 模组：新增生物「姚永寿」。
 /give @s hush:yao_yongshou_spawn_egg
 ```
 
-刷怪蛋也在创造模式「刷怪蛋」页签里。装好模组后把 `build/libs/hush-0.1.0-SNAPSHOT.jar` 放进 `mods/`。
+当前版本 **1.0.0-beta.1**（首个公开测试版）。从 [Releases](https://github.com/hwjsldgj/MC_FirstMob/releases) 下载 `hush-1.0.0-beta.1.jar`，或本地构建 `build/libs/hush-1.0.0-beta.1.jar`，放进 `mods/`。刷怪蛋也在创造模式「刷怪蛋」页签里。
 
 ## 自然生成：平原村庄教室
 
@@ -96,7 +96,7 @@ Minecraft **1.21.1 Fabric** 模组：新增生物「姚永寿」。
 ```powershell
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
-.\gradlew.bat build        # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
+.\gradlew.bat build        # 产物 build/libs/hush-1.0.0-beta.1.jar
 .\gradlew.bat test         # 纯逻辑单测（阶段表/距离档/教室概率），不需要进入游戏
 .\gradlew.bat runClient    # 开发客户端，测试世界 run/saves/新的世界
 .\gradlew.bat runServer    # 无头服务端；配合 ci/fake_player_smoke.py 跑假玩家冒烟
@@ -132,4 +132,4 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 许可
 
-本模组仍在开发阶段，**保留全部权利**（All Rights Reserved），未授予任何使用许可；正式发布后将改用并公布正式许可协议。详见 [LICENSE](LICENSE)。
+本模组已发布 `1.0.0-beta.1` 公开测试版，仍处于测试阶段，**保留全部权利**（All Rights Reserved），未授予任何使用许可；后续如改用其他许可协议将另行公布。详见 [LICENSE](LICENSE)。

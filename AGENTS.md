@@ -18,7 +18,7 @@
 
 ## 3. 项目速览
 
-- 生物「姚永寿」（`hush:yao_yongshou`）+ 刷怪蛋；基类 `PathAwareEntity`（**不继承羊驼**）、普通寻路 + `RangedAttackMob` 吐口水；僵尸外形，刷怪蛋是单面平面模型。产物 `build/libs/hush-0.1.0-SNAPSHOT.jar`，版本取 `gradle.properties` 的 `version`（未发布）。
+- 生物「姚永寿」（`hush:yao_yongshou`）+ 刷怪蛋；基类 `PathAwareEntity`（**不继承羊驼**）、普通寻路 + `RangedAttackMob` 吐口水；僵尸外形，刷怪蛋是单面平面模型。产物 `build/libs/hush-1.0.0-beta.1.jar`，版本取 `gradle.properties` 的 `version`（当前为 1.0.0-beta.1 公开测试版）。
 - 四阶段按**当前血量**取档（80/60/30 三条线）；档位、护甲、增益与计时见 [SPEC §6 数值总表](docs/SPEC.md#6-数值总表)；击杀固定 500 点经验。
 - 依赖 MC `1.21.1` / Loader `0.20.1` / Fabric API `0.116.17+1.21.1`；元数据 `>=1.21.1 <1.21.2`，未验证版本在加载期被拒。许可：保留全部权利。
 
