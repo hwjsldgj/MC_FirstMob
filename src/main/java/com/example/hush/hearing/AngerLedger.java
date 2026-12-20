@@ -140,9 +140,22 @@ public final class AngerLedger {
 		pruneMap(this.lastHurt, now, memoryTicks);
 	}
 
-	/** 移除已不在世界里的玩家条目；离线玩家的愤怒不应无限保留。 */
-	public void retainPlayers(Predicate<UUID> present) {
-		this.anger.keySet().removeIf(uuid -> !present.test(uuid));
+	/**
+	 * 只保留 {@code keep} 认可的玩家；其余玩家的愤怒与配对、限频记忆一并移除。
+	 * <p>实体每 tick 用「在线且存活且非旁观」判断：玩家死亡后旧愤怒不能留到复活再被继承，
+	 * 离线或切旁观后的残留记忆也不该继续占着账本。
+	 *
+	 * @return 被移除的条目总数（同一玩家在多个映射里的条目会分别计数，仅用于诊断）
+	 */
+	public int retainPlayers(Predicate<UUID> keep) {
+		int removed = 0;
+		removed += retainKeys(this.anger, keep);
+		removed += retainKeys(this.lastGameEvent, keep);
+		removed += retainKeys(this.lastSupplement, keep);
+		removed += retainKeys(this.lastWalk, keep);
+		removed += retainKeys(this.lastJump, keep);
+		removed += retainKeys(this.lastHurt, keep);
+		return removed;
 	}
 
 	/** 愤怒大于 0 的玩家快照，供实体解析「主嫌」。 */
@@ -158,5 +171,11 @@ public final class AngerLedger {
 
 	private static void pruneMap(Map<UUID, Long> ticks, long now, int memoryTicks) {
 		ticks.entrySet().removeIf(entry -> now - entry.getValue().longValue() > memoryTicks);
+	}
+
+	private static int retainKeys(Map<UUID, ?> map, Predicate<UUID> keep) {
+		int before = map.size();
+		map.keySet().removeIf(uuid -> !keep.test(uuid));
+		return before - map.size();
 	}
 }

@@ -142,6 +142,35 @@ class AngerLedgerTest {
 	}
 
 	@Test
+	@DisplayName("死亡等无效玩家的愤怒与配对/限频记忆一起清除，其他玩家不受影响")
+	void retainPlayersDropsAngerAndAllHearingMemory() {
+		this.ledger.addAnger(this.alice, 100);
+		this.ledger.markEventHeard(this.alice, 100L);
+		this.ledger.markSupplement(this.alice, 100L);
+		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.WALK, this.alice, 100L, 100));
+		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.JUMP, this.alice, 100L, 100));
+		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.HURT, this.alice, 100L, 100));
+		this.ledger.addAnger(this.bob, 40);
+		this.ledger.markEventHeard(this.bob, 100L);
+		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.WALK, this.bob, 100L, 100));
+
+		// 实体每 tick 只把「在线且存活且非旁观」的玩家传成 true；alice 已死亡。
+		this.ledger.retainPlayers(uuid -> uuid.equals(this.bob));
+
+		assertEquals(0, this.ledger.anger(this.alice), "死亡玩家的旧愤怒不能留到复活");
+		assertFalse(this.ledger.angeredPlayers().contains(this.alice));
+		assertFalse(this.ledger.wasEventHeardRecently(this.alice, 100L, PAIR_WINDOW), "事件配对记忆一起清除");
+		assertFalse(this.ledger.rollbackSupplement(this.alice, 100L, PAIR_WINDOW, 12), "补充配对记忆一起清除");
+		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.WALK, this.alice, 100L, 100), "脚步限频记忆一起清除");
+		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.JUMP, this.alice, 100L, 100), "落地限频记忆一起清除");
+		assertTrue(this.ledger.allowMinorNoise(AngerLedger.Noise.HURT, this.alice, 100L, 100), "受击限频记忆一起清除");
+
+		assertEquals(40, this.ledger.anger(this.bob), "有效玩家不受影响");
+		assertTrue(this.ledger.wasEventHeardRecently(this.bob, 100L, PAIR_WINDOW));
+		assertFalse(this.ledger.allowMinorNoise(AngerLedger.Noise.WALK, this.bob, 100L, 100));
+	}
+
+	@Test
 	@DisplayName("退回普通形态时愤怒与配对记忆一起清空")
 	void clearHearingResetsEverything() {
 		this.ledger.addAnger(this.alice, 100);

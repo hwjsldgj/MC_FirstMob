@@ -1099,15 +1099,26 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		return best;
 	}
 
-	/** 每 20 tick 全体愤怒 -1；归零条目、过期记忆与离线玩家一起清理。 */
-	private void decayAnger(long now) {
-		if (!this.ledger.decayIfDue(now, ANGER_DECAY_INTERVAL_TICKS, MINOR_NOISE_COOLDOWN_TICKS)) {
+	/**
+	 * 每 tick 清掉不在线、已死亡或旁观的玩家；否则死亡玩家的愤怒会在复活（同一 UUID）后原样恢复。
+	 * 配对与限频记忆也要一起清，避免复活后的第一声被旧记录吞掉。
+	 */
+	private void forgetInvalidPlayers() {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
 			return;
 		}
-		// 玩家登出后愤怒不再有意义：保留条目会在长跑服务器上无限增长
-		if (this.getWorld() instanceof ServerWorld serverWorld) {
-			this.ledger.retainPlayers(uuid -> serverWorld.getPlayerByUuid(uuid) != null);
+		int removed = this.ledger.retainPlayers(uuid -> {
+			PlayerEntity player = serverWorld.getPlayerByUuid(uuid);
+			return player != null && player.isAlive() && !player.isSpectator();
+		});
+		if (removed > 0) {
+			debug("HEARING forget entries={} remaining={}", removed, this.ledger.angeredPlayers());
 		}
+	}
+
+	/** 每 20 tick 全体愤怒 -1；归零条目与过期记忆清理。 */
+	private void decayAnger(long now) {
+		this.ledger.decayIfDue(now, ANGER_DECAY_INTERVAL_TICKS, MINOR_NOISE_COOLDOWN_TICKS);
 	}
 
 	/** 阶段 1 按最高愤怒决定：警觉吐口水、激怒放声波、冷静收手；Boss 阶段由 {@link #updateBossCombat} 接管。 */
@@ -1284,6 +1295,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.updateFormState();
 		this.updateBossBar();
 		long now = world.getTime();
+		this.forgetInvalidPlayers();
 		this.decayAnger(now);
 		if (this.bossForm) {
 			// Boss 阶段完全不听声音，硬锁当前/最近玩家
