@@ -28,7 +28,7 @@
 ## 维护规则
 
 - **单一事实来源**：行为与数值以 SPEC 为准；接口与 ID 以 API 为准；README 只做摘要，不重复细节。
-- **DSH 徽章**：README 顶部常驻官方链接徽章，与 CI 状态（build）徽章并列，后续修改 README 时必须保留在该位置；每个新增 PR 的描述末尾也要附同一徽章。统一格式见 [AGENTS §8](../AGENTS.md#8-gitpr-约定)，不要重绘、改色或替换链接。
+- **README 顶部徽章**：第一行常驻 CI 状态（build）与官方 DSH 链接徽章，DSH 徽章必须与 CI 状态并列，不得删除、重绘、改色或替换链接。第二行常驻 Releases、开发状态、Minecraft、Fabric Loader、Fabric API、Java、运行环境与许可徽章，统一使用 flat-square；静态数值必须与「支持的版本」「许可」同步，Releases 使用 Shields 动态版本、不得写死。后续修改 README 时必须保留该徽章区。每个新增或编辑后的 PR 描述末尾也要附同一官方 DSH 徽章，统一格式见 [AGENTS §8](../AGENTS.md#8-gitpr-约定)。
 - **同改同测**：改行为 → 先改 SPEC，再改代码，最后补 `changelog.d/` 片段（不读、不手改 `CHANGELOG.md`）；改 ID/资源键 → 同步 API 与片段；改用户可见功能 → 同步 README 与片段。
 - **数值引用常量名**：表格里写 `SONIC_RANGE` 这类常量名和当前值，避免出现"文档 40、代码 32"的漂移。
 - **链接可点**：文档之间用相对路径互相引用，标题锚点保持稳定（改标题时同步目录与锚点）。
