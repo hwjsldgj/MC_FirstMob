@@ -24,7 +24,7 @@ Minecraft **1.21.1 Fabric** 模组「肃静」（`hush`），新增生物「姚�
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 .\gradlew.bat build     # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test      # 纯逻辑单测 45 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
+.\gradlew.bat test      # 纯逻辑单测 46 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
 .\gradlew.bat runClient # 开发客户端，日志 run/logs/latest.log
 ```
 
@@ -71,7 +71,7 @@ src/test/java/com/example/hush
 │   ├── SonicCycleTest.java         # 声波蓄力/间隔节拍（5）
 │   └── AttackBandTest.java         # 距离 → 攻击档查表（6）
 ├── hearing
-│   └── AngerLedgerTest.java        # 愤怒、配对窗口、限频、衰减的 JUnit 用例（12）
+│   └── AngerLedgerTest.java        # 愤怒、配对窗口、限频、衰减、死亡/无效玩家清理的 JUnit 用例（13）
 ├── spawn
 │   └── ClassroomPolicyTest.java    # 80/100 概率边界、只掷一次、建成后不再提供（6）
 └── entity
@@ -108,6 +108,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 21. 空闲传送落点的 3×3 足迹必须完整位于 `WorldBorder` 内；越界跳过，近点/fallback 都无解时留在原位并在 100 tick 后重试。
 22. 平原村庄教室只在普通平原村庄的 `minecraft:village/plains/houses` 主池插入：`ClassroomPolicy.CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`，每个村庄只掷一次；命中后最多建成一间（确认教室已进入 `children` 后不再提供）。不要改成覆盖 `houses.json` 或按权重/槽位重复抽取，那会破坏 80% 与每村最多一间。
 23. `data/hush/structure/classroom.nbt` 当前是占位（原版 `plains_small_house_1` 复制件，两个 Jigsaw 的池置为 `minecraft:empty`，室内加姚永寿实体）；实体 NBT 必须保留 `id = hush:yao_yongshou`、`CustomName = {"text":"姚永寿"}`、`PersistenceRequired:1b`、无 `UUID`、不用刷怪笼。用户自制教室直接覆盖该文件，别改代码里的模板 ID。
+24. 玩家死亡、离线或旁观后不得保留其愤怒：`YaoYongshouEntity` 每服务端 tick 调用 `AngerLedger.retainPlayers`，只保留在线、存活且非旁观的玩家；被移除者的 `anger` 与 `lastGameEvent`/`lastSupplement`/`lastWalk`/`lastJump`/`lastHurt` 一并清除，复活后不会恢复旧愤怒。不要退回「只在每 20 tick 衰减时按玩家存在清理」，那会让死亡玩家的旧愤怒被复活后的同一 UUID 继承。
 
 完整的判定条件、阈值与验收用例见 [docs/SPEC.md](docs/SPEC.md)。
 
@@ -144,6 +145,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 21. **旧存档的羊驼标签**：`Tame`/`ChestedHorse`/`Variant`/`Strength`/`Age` 在新基类下没有对应字段，读档时会被忽略；冒烟用带这些标签的 `summon` 守住「不崩、血量仍 100」。
 22. **教室别只改 `houses.json`**：原版房屋池只按权重反复抽取，保证不了「每村 80%、最多一间」。`VillageClassroomMixin` 重定向的是 `StructurePoolBasedGenerator$StructurePoolGenerator#generatePiece` 里主池的 `getElementIndicesInRandomOrder`（`ordinal = 0`）；命中后把教室放在候选首位让原版碰撞逻辑尝试，下一轮看到 `children` 已有该元素就封顶。不要往 `json` 里追加教室元素或在命中后立刻 `markBuilt()`（教室可能放不下而白占名额）。
 23. **占位模板要小，且清空 Jigsaw 池**：教室占位最终用 `plains_small_house_1`（7×7×7）。复制 NBT 后把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 都改成 `minecraft:empty`：前者不再向外接街道，后者不再生成村民；`name`/`target`/`joint`/`final_state` 保留，室内 `(3.5, 1.0, 3.5)` 放姚永寿。**别改回大占位的 `plains_library_1`（11×10×17）**：实测 74 个普通平原村庄只有 21 间真正落下（大量命中后放不下）；换小房屋后同一批 74 村 64 间、64 次命中全部落下。自制教室也建议只保留朝街的 `building_entrance`，不放刷怪笼、不写 `pool = village/plains/streets`。
+24. **死亡必须清空该玩家全部听觉状态**：`AngerLedger.retainPlayers` 除 `anger` 外，还要清 `lastGameEvent`、`lastSupplement`、`lastWalk`、`lastJump`、`lastHurt`。只删愤怒不清记忆，复活后第一声会被旧限频/配对记录吞掉；只在衰减时清或只按「玩家存在」保留，则死亡后到衰减前（或死亡瞬间复活时）旧愤怒会恢复。验收用 A33：激怒后击杀、复活回 20 格内无声波/无新愤怒，新噪音才重新累计。
 
 ## 验证流程
 
