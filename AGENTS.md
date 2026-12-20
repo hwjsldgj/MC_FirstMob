@@ -92,6 +92,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
   ```
 
 - PR 正文必填三项：**改了什么、怎么验证的、没验证什么**；`gh` 不在 PATH、`APPDATA` 缺失见 [DEV-ENV §6](docs/DEV-ENV.md#6-github-cli-环境)，CI job 细节见 [§7](docs/DEV-ENV.md#7-ci-工作流)。
+- 周更 tag 自动打：每周一 08:00（Asia/Shanghai）`weekly-tag` 给 `main` 打 `v<version>-<yyyymmdd>`；该 commit 的 `build` 未绿、自上个 tag 起只有文档改动（`*.md` / `docs/` / `changelog.d/`）、或 HEAD 已标记时跳过。只打 tag，不发 Release。可用 `workflow_dispatch` 的 `dry_run` 预演。
 
 ## 9. 文档维护
 

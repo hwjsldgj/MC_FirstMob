@@ -135,3 +135,17 @@ gh release create v0.1.0 --title "0.1.0" --notes-file build\release-notes.md
 - 片段命名 `YYYY-MM-DD-<kind>-<序号>.md`，`kind` 取 `added` / `fixed` / `changed` / `engineering` / `docs`；正文只写 `- ` 条目，见 [changelog.d/README.md](../changelog.d/README.md)。
 - `release` 不加 `--write` 只预览；写入成功后才会删除片段，失败时片段保留。
 - 破坏性变更仍需先登记 [BREAKING](BREAKING.md)，Release 不能替代仓库内记录。
+
+### 周更 tag
+
+`.github/workflows/weekly-tag.yml`，每周一 **08:00（Asia/Shanghai，cron `0 0 * * 1` UTC）**给 `main` 打注释 tag `v<version>-<yyyymmdd>`（`version` 取 `gradle.properties`，去掉 `-SNAPSHOT`）。
+
+| 条件 | 行为 |
+| --- | --- |
+| 该 commit 的 `build` 未完成或未通过 | 跳过，日志输出 `::notice` |
+| 自上一个 `v*` tag 起无提交 | 跳过 |
+| 改动全部是 `*.md` / `docs/` / `changelog.d/` | 跳过 |
+| HEAD 已有 tag，或当日 tag 已存在 | 跳过 |
+| 以上均满足 | 打带注释的 tag 并推送，不发 Release |
+
+手动预演：`gh workflow run weekly-tag.yml -f dry_run=true`；查历史：`gh run list --workflow weekly-tag.yml`。tag 说明取自上上个 tag 至 HEAD 的 commit 标题，若需要正式发布说明，用 `ci/changelog.py notes` 生成后再 `gh release create`。
