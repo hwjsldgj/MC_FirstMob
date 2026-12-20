@@ -9,3 +9,6 @@
 
 # These are Windows script files and should use crlf
 *.bat           text eol=crlf
+
+# 结构模板是 gzip 压缩的 NBT 二进制，禁止行尾/编码转换
+*.nbt           binary

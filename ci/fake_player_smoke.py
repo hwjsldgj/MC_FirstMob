@@ -97,6 +97,18 @@ class Smoke:
         out = self.command(f"data get entity {ENTITY}")
         return effect in out
 
+    def effect_info(self, effect: str):
+        """返回 (amplifier, duration)；没有该效果时返回 None。用于验证无限时长的常驻增益。"""
+        out = self.command(f"data get entity {ENTITY} active_effects")
+        for block in re.findall(r"\{([^{}]*)\}", out):
+            if f'id: "minecraft:{effect}"' not in block:
+                continue
+            duration = re.search(r"duration:\s*(-?\d+)", block)
+            amplifier = re.search(r"amplifier:\s*(\d+)b", block)
+            if duration:
+                return (int(amplifier.group(1)) if amplifier else 0, int(duration.group(1)))
+        return None
+
     # ---------------------------------------------------------------- 场景
 
     def run(self) -> int:
@@ -227,9 +239,17 @@ class Smoke:
         self.command(f"data modify entity {ENTITY} Health set value 70f")  # <80%
         self.wait_for("boss form at 70%", lambda: self.entity_flag("BossForm"), timeout=5)
         self.wait_for("phase 2 armor 10", lambda: self.attribute("armor") == 10.0, timeout=5)
+        self.wait_for("phase 2 resistance I (infinite)", lambda: self.effect_info("resistance") == (0, -1), timeout=5)
+        self.wait_for("phase 2 speed (infinite)", lambda: (self.effect_info("speed") or (0, 0))[1] == -1, timeout=5)
+        # 新规则：Boss 只索敌攻击过或发出被听到声音的玩家。前面落地可能已让 Smoke 成为挑衅者；
+        # 这里主动跳一下（HIT_GROUND 振动）确保成为挑衅者，后面的阶段切换与战斗断言不依赖旧行为。
+        self.command(f"player {PLAYER} jump once")
 
         self.command(f"data modify entity {ENTITY} Health set value 55f")  # <60%
         self.wait_for("phase 3 armor 15", lambda: self.attribute("armor") == 15.0, timeout=5)
+        self.wait_for("phase 3 strength I (infinite)", lambda: self.effect_info("strength") == (0, -1), timeout=5)
+        self.wait_for("phase 3 attack damage includes Strength I (base 8 + 3)",
+                      lambda: self.attribute("attack_damage") == 11.0, timeout=5)
 
         self.command(f"data modify entity {ENTITY} Health set value 25f")  # <30%
         self.wait_for("phase 4 armor 20", lambda: self.attribute("armor") == 20.0, timeout=5)

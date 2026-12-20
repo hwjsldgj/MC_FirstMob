@@ -2,7 +2,7 @@
 	"schemaVersion": 1,
 	"id": "hush",
 	"version": "${version}",
-	"name": "肃静 · 姚永寿",
+	"name": "肃静（Hush）",
 	"description": "肃静（Hush）：新增生物「姚永寿」，按血量分四阶段战斗，近战、口水与监守者声波都按阶段强化；附带自定义贴图的刷怪蛋。",
 	"authors": [
 		"Hush"

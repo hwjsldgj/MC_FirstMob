@@ -2,8 +2,18 @@
 
 ## 未发布
 
+### 新增
+
+- **挑衅者索敌规则（新要求）**：新增「挑衅者资格」——只有攻击过姚永寿（造成有效伤害）或发出过被它听到声音（20 格内振动/音效补充，沿用遮挡与死亡/旁观过滤）的玩家才会被索敌。阶段 1 仍只由愤怒/受击反击产生目标；阶段 2+ 仍不因声音积累愤怒、好奇或声波，但会把发声者登记为挑衅者（`markProvoker`），`resolveBossTarget` 改为只在挑衅者中选（阶段 3/4 优先上次攻击者，其次当前/最近挑衅者；阶段 2 超 32 格脱锁），不再回退到任意 `nearestPlayer()`；无可用挑衅者时不立即索敌；若存在离线/旁观暂离的挑衅者（资格保留、等待返回）则保持 Boss 形态并暂停退回计时，否则按既有 600 tick 无目标规则退回。资格不随愤怒衰减；离线、旁观或 `clearHearing()` 退出 Boss 都保留，只有玩家死亡（`AFTER_DEATH`）或服务器关闭才清除。调试日志新增 `PROVOKE sound vibration/attack`、`HEARING forget`、`HATE clear invalid target/lockTarget`。`AngerLedgerTest` 新增 3 条并更新相关断言（挑衅者不依赖愤怒且不随衰减、离线/旁观冻结衰减并保留资格、`clearHearing` 清愤怒与小噪音但保留资格、死亡/无效清理），最终单测总数 49 条 / 7 个类
+- **平原村庄教室**：普通平原村庄在自然生成时有 **80%** 概率生成一间 `hush:classroom`，每个村庄最多一间；只走 `minecraft:village/plains/houses` 主池，僵尸村庄与沙漠/热带草原/雪原/针叶林村庄不受影响。实现方式为 `VillageClassroomMixin` 重定向原版 `StructurePoolGenerator#generatePiece` 的主池选取，按村庄只掷一次 `nextInt(100)`，命中后把教室放到候选首位并交给原版碰撞逻辑尝试，确认教室进入 `children` 后不再提供；**不覆盖原版 `houses.json`**。纯逻辑 `ClassroomPolicy`（`CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`）新增 `ClassroomPolicyTest` 6 条（概率恰为 80/100、边界、只掷一次、建成后不再提供），使单测总数达到 45 条 / 7 个类
+- **占位教室模板** `data/hush/structure/classroom.nbt`：以原版 `minecraft:village/plains/houses/plains_small_house_1`（7×7×7）为底复制，把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 改为 `minecraft:empty`（不再向外接子部件，也不会顺带生成村民），并在室内 `(3.5, 1.0, 3.5)` 写入一只 `hush:yao_yongshou`：`CustomName = {"text":"姚永寿"}`、`CustomNameVisible:1b`、`PersistenceRequired:1b`、`Health:100.0f`、无 UUID、不使用刷怪笼。用户之后制作并导出真实教室 NBT 后直接覆盖该文件即可，无需改代码、模板 ID 或房屋池；本次没有制作实际教室模型。开发中曾用 `plains_library_1`（11×10×17）占位，实测 74 个平原村庄只有 21 间真正落下（命中后常放不下），故换成小房屋占位
+- **本地验证（1.21.1 开发服务端，种子 `hushclassroom`，`-Dhush.debug=true`）**：`/place template hush:classroom` 生成恰好一只姚永寿，`CustomName` 为「姚永寿」、`PersistenceRequired:1b`、`Health:100.0f`，卸载区块保存后重进仍在。用 `/locate structure minecraft:village_plains` 触发生成并解析区域文件：74 个普通平原村庄中 64 个含恰好一间 `hush:classroom`（86.5%，固定 80% 的有限样本波动；调试日志 74 次判定 = 64 generate + 10 skip，64 次命中全部落下），没有任何村庄超过一间；第一轮普通候选采样里的 23 个雪原、6 个针叶林、1 个热带草原村庄均为 0 间。对含教室的村庄强制加载教室包围盒覆盖的两个区块后，教室包围盒内恰好一只姚永寿，位置 `(-350.61, 68.0, 3289.17)` 在教室 `[-355,67,3285]..[-349,73,3291]` 内
+
 ### 修复
 
+- **离线/旁观保留挑衅者资格，返回后继续攻击；死亡仍清除**：`forgetInvalidPlayers` 不再把离线/旁观玩家交给 `retainPlayers` 清除，而是只对在线死亡者兜底；账本保留 `anger`/`provokers`/听觉记忆，实体级仍清当前目标、`revengeMode`/攻击者、`sonicTarget`、阶段 3/4 `lockTarget`、Boss 声波节拍与寻路（只暂停攻击，不丢资格）。`AngerLedger.decayIfDue(..., active)` 只衰减在线、存活且非旁观玩家，离线/旁观愤怒冻结原值；返回后阶段 1 从保留的愤怒继续（36 愤怒离线 8 秒后仍会重新锁定），Boss 凭保留的挑衅者资格立即重新攻击。`clearHearing()` 退出 Boss 不再清 `provokers`；`hasPendingProvoker()` 让 Boss 在只有离线/旁观挑衅者时暂停 600 tick 退回计时（旁观 32 秒仍保持 BossForm=1，退出旁观立即续攻）。死亡新增 Fabric `ServerLivingEntityEvents.AFTER_DEATH` → `forgetPlayerOnDeath(UUID)` 即时清空该玩家全部账本与实体引用（覆盖死亡后立即断开；致命 `/damage ... minecraft:generic_kill` 日志出现 `HEARING forget`）；Carpet 假玩家 `/kill` 直接断开不触发 `onDeath`，可用于模拟纯离线，离线重连后无需新 PROVOKE 即先于加入噪声出现 `SHOOT`/`BOSS sonic`。资格与愤怒仅内存保存，不写 NBT，服务器关闭即清空。同步更新 `AngerLedgerTest`（16 条，总数 49）与 SPEC/API/README/AGENTS
+- **阶段 2/3 常驻增益未正常生效**：① 力量 I 只改了 `Attack Damage` 属性，`tryAttack` 却直接用表值 `CombatProfile.meleeDamage()` 结算，实际近战一直按 8/10 而不是 11/13；现在近战读取最终 `GENERIC_ATTACK_DAMAGE`，阶段 3/4 常驻力量 I 真实 +3。② `updateFormAttributes` 原先拿被力量修饰的最终属性值与基础值比较，阶段 3+ 每 tick 误判重设并刷 `FORM` 日志；改为比较 `getBaseValue()`，回归 1.2 秒内 0 条 `FORM`。③ `ensureInfiniteEffect` 返回 `addStatusEffect` 的真实结果，避免效果未加上却标记为已持有。实测阶段 2 `resistance`/`speed` 均无限时长，原始 20 伤害经护甲 10 与抗性 I 实际只掉 14.72；阶段 3 `strength` I 无限、攻击力最终 11（基础 8）、对无甲生存假玩家一次近战 20→9；`fake_player_smoke.py` 增补阶段 2/3 增益断言（19→23 项）
+- **玩家死亡后仇恨不消失**：阶段 1 的愤怒账本原先只在每 20 tick 衰减时移除「不在线」玩家，死亡玩家的 `anger` 条目会保留到复活后同一 UUID 重新成为存活玩家，旧愤怒（≥30 警觉、≥90 声波）立刻恢复。现在死亡由 Fabric `ServerLivingEntityEvents.AFTER_DEATH` 触发所有已加载姚永寿的 `forgetPlayerOnDeath(uuid)`，即时移除该玩家的 `anger`、`provokers`、`lastGameEvent`/`lastSupplement`/`lastWalk`/`lastJump`/`lastHurt` 并清空当前目标、反击/攻击者、`sonicTarget`、`lockTarget`、声波节拍与寻路；`forgetInvalidPlayers` 只对在线已死亡者兜底，离线/旁观按后续规则保留资格（见上条）。`AngerLedgerTest` 覆盖死亡清理；致命 `/damage ... minecraft:generic_kill` 实测出现 `HEARING forget entries=1 remaining=[]` 与 `HATE clear invalid target`，复活后从 0 重新累计
 - 阶段 2/3/4 的距离档改为连续覆盖：阶段 2/3 为 `(5,16]` 口水、`(16,32]` / `(16,48]` 声波，阶段 4 为 `(5,16]` 口水、`(16,24]` 随机、`(24,64]` 声波；消除 16~17、24~25 格的“站桩不打”死区。`AttackBandTest` 增加 16.1/24.1 边界用例（5 → 6 条，单测总数 39）
 - 空闲传送落点增加 `WorldBorder` 校验：3×3 足迹必须完整在边界内，越界就跳过并继续采样/fallback；新增 `TeleportSearchTest`（3×3 足迹边界 1 条）
 - 冒烟测试下载的 Carpet 固定为 1.4.147（`f2mvlGrg`）并校验 SHA-512，避免上游最新版漂移
@@ -14,6 +24,7 @@
 
 ### 调整
 
+- 模组显示名称统一为「肃静（Hush）」：`fabric.mod.json` 的 `name` 与 README 标题去掉「· 姚永寿」副标题，`docs/API.md` 补英文名 `Hush`；生物名「姚永寿」、实体/物品/资源 ID、Mod ID `hush` 与 Java 包名保持不变
 - 注视静止加方块遮挡：玩家眼睛到实体眼睛中间有方块碰撞箱时不算注视（隔墙不再让它停下）；判定改为每 5 tick 采样一次，最多 0.25 秒延迟
 
 - 许可协议由 CC0-1.0 改为「保留全部权利」（All Rights Reserved）：开发阶段不授予任何使用许可，正式发布后再公布正式协议；`fabric.mod.json` 的 `license` 同步为 `All-Rights-Reserved`
@@ -59,6 +70,7 @@
 
 ### 文档
 
+- 同步平原村庄教室：SPEC 重写 §12 并新增 §10.1 验收（G1–G7）、资源表与不变量 19/20；API 新增 `spawn` 包接口与 `VillageClassroomMixin`、资源契约 §4.5 与替换模板指南；ARCHITECTURE/COUPLING/AGENTS 更新结构、单测 45 条、Mixin 依赖与踩坑；README 增加「自然生成：平原村庄教室」并更新已知限制
 - SPEC：修正阶段 1「停在 8 格」的描述（实际由 `ProjectileAttackGoal` 决定，8 格只在阶段 2~4 生效）
 - API：删除已移除的 `resolveLockTarget` / `isLockMode` 条目，更新 `DEBUG` 说明
 - 清理实体类里过期的注释（愤怒上限、衰减间隔、传送距离、经验值、商队）

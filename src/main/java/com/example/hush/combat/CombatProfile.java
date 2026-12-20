@@ -105,7 +105,7 @@ public final class CombatProfile {
 		return ARMOR[index(phase)];
 	}
 
-	/** 近战总伤害：5 / 8 / 8 / 10。 */
+	/** 近战基础伤害（写入 Attack Damage 属性，力量等状态效果在此之上结算）：5 / 8 / 8 / 10。 */
 	public static double meleeDamage(int phase) {
 		return MELEE_DAMAGE[index(phase)];
 	}

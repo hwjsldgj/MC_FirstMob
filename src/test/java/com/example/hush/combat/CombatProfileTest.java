@@ -42,7 +42,7 @@ class CombatProfileTest {
 	}
 
 	@Test
-	@DisplayName("近战：伤害 5/8/8/10，穿甲 0/0/4/5")
+	@DisplayName("近战基础：伤害 5/8/8/10（力量 I 另 +3 到实际攻击力），穿甲 0/0/4/5")
 	void meleeTable() {
 		assertTable(new double[] { 5, 8, 8, 10 }, CombatProfile::meleeDamage);
 		assertTable(new double[] { 0, 0, 4, 5 }, CombatProfile::meleePiercing);
