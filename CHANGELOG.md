@@ -2,6 +2,10 @@
 
 ## 未发布
 
+（发版时由 `ci/changelog.py release` 冻结，平时只写 `changelog.d/` 片段。）
+
+## 1.0.0-beta.1 · 2026-12-20
+
 ### 新增
 
 - **挑衅者索敌规则（新要求）**：新增「挑衅者资格」——只有攻击过姚永寿（造成有效伤害）或发出过被它听到声音（20 格内振动/音效补充，沿用遮挡与死亡/旁观过滤）的玩家才会被索敌。阶段 1 仍只由愤怒/受击反击产生目标；阶段 2+ 仍不因声音积累愤怒、好奇或声波，但会把发声者登记为挑衅者（`markProvoker`），`resolveBossTarget` 改为只在挑衅者中选（阶段 3/4 优先上次攻击者，其次当前/最近挑衅者；阶段 2 超 32 格脱锁），不再回退到任意 `nearestPlayer()`；无可用挑衅者时不立即索敌；若存在离线/旁观暂离的挑衅者（资格保留、等待返回）则保持 Boss 形态并暂停退回计时，否则按既有 600 tick 无目标规则退回。资格不随愤怒衰减；离线、旁观或 `clearHearing()` 退出 Boss 都保留，只有玩家死亡（`AFTER_DEATH`）或服务器关闭才清除。调试日志新增 `PROVOKE sound vibration/attack`、`HEARING forget`、`HATE clear invalid target/lockTarget`。`AngerLedgerTest` 新增 3 条并更新相关断言（挑衅者不依赖愤怒且不随衰减、离线/旁观冻结衰减并保留资格、`clearHearing` 清愤怒与小噪音但保留资格、死亡/无效清理），最终单测总数 49 条 / 7 个类
@@ -21,6 +25,9 @@
 - 首次锁定只在真正发射口水后写冷却：5 格内只近战，不再白占 34 tick 口水冷却；`shootAt()` 内部改为可返回“是否真的发射”
 - 穿甲值按本次伤害封顶，并对负值/非有限值兜底，避免 `piercing > amount` 时把总伤害抬高
 - Boss 形态的抗性/力量只移除本机制持有的无限 I 级效果，不误删外部施加的有限时长或更高增幅效果
+- changelog.py 二次发版不再把「未发布」占位提示带进版本小节；release 校验版本号/日期并拒绝重复版本；片段续行、小节内分段空行与标题后空行不再被丢弃
+- 同步文档：DEV-ENV §10 修正 tag 说明范围与片段命名、补 `release` 校验说明；`docs/README` 把 CHANGELOG 标为发版人看的生成物
+- smoke 注视用例改为轮询日志安静/出现，并按 `[Yao#id]` 锁定被测实体，消除固定 sleep 与残留实体造成的时序抖动（背对、墙后、拆墙三处）
 
 ### 调整
 
@@ -67,6 +74,10 @@
 - 假玩家冒烟：注视断言改为对照组——看住时日志必须出现 `GAZE freeze`，背对时必须消失；旧版只量 4 秒位移，怪本来就常常站着不动，判定坏掉也能骗过（增加至 14 项断言）
 - 假玩家冒烟再补两项：在玩家与实体之间 `fill` 一堵墙，断言墙后注视不打 `GAZE`；拆墙后断言恢复；断言数 15 → 17
 - 拆分第七步：战斗相关常数（脱锁距离、口水冷却、反击上限/超时、脱战回血、变身退回、阶段 4 增益）并入 `CombatProfile`；顺带修正 `giveUpRange(1)` 由 32 为 24（与 SPEC 的阶段 1 脱锁距离一致，实际只被 Boss 阶段调用）；新增 `timingConstants` 单测，总数 37
+- 新增 weekly-tag 工作流：每周一 08:00（Asia/Shanghai）自动打 v<version>-<yyyymmdd> tag，build 未绿或自上个 tag 起只有文档改动时跳过
+- weekly-tag 改用 env 传参、无 tag 时从首个提交起算说明范围并补 version 缺失保护
+- weekly-tag 打 tag 后自动构建 jar 并发布同名 Release；构建失败只在正文注明、不上传附件
+- 发布 1.0.0-beta.1 首个公开测试版：版本号升至 1.0.0-beta.1，README、AGENTS、DEV-ENV、LICENSE 同步版本、安装包名、测试状态与许可说明；Releases 徽章纳入预发布版本并改为 beta 状态
 
 ### 文档
 
@@ -90,6 +101,10 @@
 - README 与 AGENTS 的目录结构补充 `combat/CombatProfile.java`、`src/test` 与 `.github/workflows`
 - API 修正 `combatPhaseFor` 的分档描述，并补上 `CombatProfile` 条目
 - 新增 `docs/COUPLING.md`（原版依赖逐项盘点与必要性判断）、`docs/ARCHITECTURE.md`（包职责与拆分状态）、`docs/BREAKING.md`（破坏性变更与迁移）；`docs/README.md` 索引与 `AGENTS.md` 结构树同步
+- CHANGELOG 改为片段生成：新增 changelog.d/ 与 ci/changelog.py，AGENTS 与文档规则同步
+- 文档校验修正：API/BREAKING/COUPLING 改为补 changelog.d 片段；AGENTS 发版说明补 notes --out；weekly-tag 注释改为 notes 生成发布说明
+- README 顶部与 CI 状态并列附加官方 DSH 徽章，PR 描述末尾统一附加同一徽章，并写入协作约定
+- README 顶部新增 Releases、开发状态、兼容性、运行环境与许可徽章，并同步顶部徽章维护规则
 
 ## 四阶段重做（开发阶段记录）
 

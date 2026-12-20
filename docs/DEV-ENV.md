@@ -23,7 +23,7 @@
 | 开发客户端 | `FirstMob/run/` | `gradlew.bat runClient` 的独立游戏目录；存档 `run/saves/新的世界`，日志 `run/logs/latest.log` |
 | PCL 实例 | `D:\pcl\.minecraft\versions\1.21.1-Fabric 0.20.1_mod\` | 手工验证正式 jar 用；版本隔离，`mods/` 目前只有 `fabric-api-0.116.17+1.21.1.jar` |
 
-手工验证 jar：把 `build/libs/hush-0.1.0-SNAPSHOT.jar` 复制进**该实例**的 `mods/`，再用 PCL 启动这个实例。两套目录互不影响，不要把一边的存档或配置当成另一边。
+手工验证 jar：把 `build/libs/hush-1.0.0-beta.1.jar` 复制进**该实例**的 `mods/`，再用 PCL 启动这个实例。两套目录互不影响，不要把一边的存档或配置当成另一边。
 
 ## 3. 网络与镜像
 
@@ -38,7 +38,7 @@ cd D:\pcl\FirstMob
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
-.\gradlew.bat build      # 编译 + 单测 + 资源校验；产物 build/libs/hush-0.1.0-SNAPSHOT.jar
+.\gradlew.bat build      # 编译 + 单测 + 资源校验；产物 build/libs/hush-1.0.0-beta.1.jar
 .\gradlew.bat test       # 只跑纯逻辑单测：49 条 / 7 个类，不需要进入游戏
 .\gradlew.bat runClient  # 开发客户端，日志 run/logs/latest.log
 git status --short
@@ -150,4 +150,4 @@ gh release create v0.1.0 --title "0.1.0" --notes-file build\release-notes.md
 | 以上均满足，构建成功 | 打带注释的 tag 并推送；同名 Release 附上 `./gradlew clean build` 产出的 jar |
 | 以上均满足，构建失败 | tag 照常推送；Release 正文注明构建失败、**不上传任何附件**（若重跑，旧附件一并删除），job 标红 |
 
-手动预演：`gh workflow run weekly-tag.yml -f dry_run=true`；发布已有 tag：`gh workflow run weekly-tag.yml -f tag=v0.1.0`；查历史：`gh run list --workflow weekly-tag.yml`。tag 说明取自上一个 tag 至 HEAD 的 commit 标题（仓库还没有 tag 时从首个提交起算）；Release 正文同样是这个范围，附件名形如 `hush-0.1.0-SNAPSHOT.jar`。
+手动预演：`gh workflow run weekly-tag.yml -f dry_run=true`；发布已有 tag：`gh workflow run weekly-tag.yml -f tag=v1.0.0-beta.1`；查历史：`gh run list --workflow weekly-tag.yml`。tag 说明取自上一个 tag 至 HEAD 的 commit 标题（仓库还没有 tag 时从首个提交起算）；Release 正文同样是这个范围，附件名取 `gradle.properties` 的 `version`（当前为 `hush-1.0.0-beta.1.jar`）。
