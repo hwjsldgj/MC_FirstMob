@@ -60,7 +60,7 @@ public class Hush implements ModInitializer {
 }
 ```
 
-`onInitialize()` 按 `ModEntities` → `ModItems` → `ModSounds` 顺序注册，并把刷怪蛋加入创造页签。
+`onInitialize()` 按 `ModEntities` → `ModItems` → `ModSounds` 顺序注册，并把刷怪蛋加入创造页签；同时注册 Fabric `ServerLivingEntityEvents.AFTER_DEATH`，玩家死亡时对全部已加载世界里的姚永寿调用 `forgetPlayerOnDeath(player.getUuid())`（即时清空该玩家的资格/愤怒/记忆与指向他的目标/硬锁）。
 
 ### 3.2 `YaoYongshouEntity`
 
@@ -79,7 +79,7 @@ public class Hush implements ModInitializer {
 
 | 方法 | 契约 |
 | --- | --- |
-| `tick()` | 服务端推进振动；每 tick 计算阶段、护甲、增益、Boss 血条，并清理离线/死亡/旁观玩家的愤怒、挑衅者资格与指向他们的目标/反击/声波/硬锁；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat` |
+| `tick()` | 服务端推进振动；每 tick 计算阶段、护甲、增益、Boss 血条；账本只清确认已死亡玩家，离线/旁观玩家的愤怒（冻结衰减）与挑衅者资格保留；指向离线/旁观/死亡玩家的目标、反击/攻击者、声波目标、`lockTarget`、Boss 声波节拍与寻路仍清掉，返回后按保留状态重新锁定；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat` |
 | `setTarget` | 拒绝同类；锁定新目标瞬间在射程内补一发口水 |
 | `damage` | 结算成功后刷新脱战计时并把玩家攻击者登记为挑衅者；阶段 1 接管反击，阶段 3/4 记忆攻击者，阶段 2 只登记资格后按最近挑衅者选目标 |
 | `shootAt` | `RangedAttackMob` 实现，`ProjectileAttackGoal` 调用；客户端/5 格内不发射；阶段 1 的 17~24 格由声波接管 |
@@ -88,6 +88,7 @@ public class Hush implements ModInitializer {
 | `getXpToDrop` | 500 |
 | `getAttackAnimationProgress(float)` | 0 = 待机，0~1 = 挥击进度，按渲染端 age 插值 |
 | `writeCustomDataToNbt` / `readCustomDataFromNbt` | 只存 `BossForm`、`BossFormDormant`；阶段按血量重算 |
+| `forgetPlayerOnDeath(UUID)` | 公开的死亡事件入口：`retainPlayers` 移除该 UUID 的 anger/provokers/全部记忆，清 `lockTarget`/`sonicTarget`/当前目标/反击/攻击者/声波节拍/寻路；由 `Hush` 的 `AFTER_DEATH` 监听调用，不写 NBT |
 
 #### 阶段与战斗（私有）
 
@@ -96,10 +97,10 @@ public class Hush implements ModInitializer {
 | `updateFormState()` | 按血量进入 Boss 形态、计算阶段、重算护甲/攻击、维护增益、触发阶段 4 事件 |
 | `combatPhaseFor(float)` | 委托 `CombatProfile.phaseFor`：非 Boss 恒为 1；Boss 形态 `r≥60%→2`、`r>30%→3`、否则 4 |
 | `updateBossCombat(long)` | 阶段 2+：解析目标、按追停距离走位、按距离选择近战/口水/声波/随机档 |
-| `resolveBossTarget()` | 只在挑衅者中选目标：阶段 3/4 优先上次攻击者，其次当前/最近挑衅者；阶段 2 选当前/最近挑衅者，超 32 格返回 null；无挑衅者返回 null |
+| `resolveBossTarget()` | 只在当前在线、存活、非旁观的挑衅者中选目标：阶段 3/4 优先上次攻击者，其次当前/最近挑衅者；阶段 2 选当前/最近挑衅者，超 32 格返回 null；无可用挑衅者返回 null（离线/旁观资格仍保留在账本） |
 | `updateBossSonic(PlayerEntity)` | 蓄力 34 tick、循环 160 tick，按阶段伤害开炮 |
 | `updateMovementSpeed()` | 空闲 III；阶段 1 追逐 I；阶段 2+ 追逐 II；阶段 4 >64 格追逐 III |
-| `updateBossFormRevert()` | 连续 600 tick 无目标退回普通形态 |
+| `updateBossFormRevert()` | 连续 600 tick 无目标且没有离线/旁观暂离的挑衅者才退回普通形态；`hasPendingProvoker()` 为真时暂停退回计时等待返回；退回只清愤怒/听觉记忆，不清挑衅者资格 |
 | `updatePhase4Trigger(float)` | 从 >30% 跌破 ≤30% 时触发 3 分钟增益，冷却 1200 tick |
 | `isWatchedByPlayer()` | 非 Boss 形态下，32 格内有存活、非旁观玩家的视线夹角 ≤60° 且中间无方块碰撞箱遮挡时为 `true`；不依赖 Minecraft 几何的部分由 `GazeWatch` 计算 |
 | `shouldStandStill()` | 非 Boss、**无目标**且被注视时为 `true`（战斗中不生效）；否则仅在无目标且与玩家距离 16~32 格时为 `true` |
@@ -108,6 +109,7 @@ public class Hush implements ModInitializer {
 
 阶段 1 保留：`hearVibrationFrom` / `hearSupplement` / `triggerCuriosity` / `updateAngerBehavior` / `updateSonicMode` / 反击计数。
 阶段 2+ 不因声音增加愤怒、好奇或声波，但 `hearVibrationFrom` / `hearSupplement` 仍把被听到的发声者记为挑衅者；玩家攻击在 `damage` 中同样标记。`nearestProvoker()` / `getEligibleProvoker()` / `isEligibleProvoker()` 负责阶段 2+ 的资格过滤；`nearestPlayer()` 只供空闲跟随/注视使用，不得用于 Boss 索敌。
+`shouldRetainLedgerState(ServerWorld, UUID)`：找不到玩家（离线）或玩家仍存活（含旁观）返回 true 保留账本，只有确认死亡才返回 false；`decayAnger` 把在线、存活且非旁观谓词传给 `AngerLedger.decayIfDue`，离线/旁观期间愤怒冻结。
 
 #### 调试接口
 
@@ -141,7 +143,7 @@ public class Hush implements ModInitializer {
 | `ModItems` | `YAO_YONGSHOU_SPAWN_EGG`、`register()` | 刷怪蛋 |
 | `ModSounds` | 6 个 `SoundEvent`、`register()` | 音效事件 |
 | `CombatProfile` | 阶段阈值、护甲、伤害/穿甲/击退、距离分段与战斗节奏（口水冷却、反击、脱战回血、变身退回、阶段 4 增益）的常量与查表方法 | 纯 Java、不依赖 Minecraft；战斗数值的单一来源，由 `CombatProfileTest` 覆盖 |
-| `AngerLedger` | `anger` / `addAnger` / `setAnger`、`markProvoker` / `isProvoker`、`retainPlayers(Predicate<UUID>) -> int`、`decayIfDue`、`clearHearing`、`markEventHeard` / `markSupplement` / `rollbackSupplement`、`allowMinorNoise` | 纯 Java 的每玩家愤怒、挑衅者资格、配对与限频记忆。`addAnger`/`setAnger` 自动登记挑衅者；`retainPlayers` 同时清除无效玩家的 anger、provokers 与全部记忆并返回移除条目数；`clearHearing` 清空全部听觉状态；由 `AngerLedgerTest` 覆盖 |
+| `AngerLedger` | `anger` / `addAnger` / `setAnger`、`markProvoker` / `isProvoker` / `anyProvoker(Predicate<UUID>)`、`retainPlayers(Predicate<UUID>) -> int`、`decayIfDue(now,interval,memory)` / `decayIfDue(now,interval,memory,Predicate<UUID> active)`、`clearHearing`、`markEventHeard` / `markSupplement` / `rollbackSupplement`、`allowMinorNoise` | 纯 Java 的每玩家愤怒、挑衅者资格、配对与限频记忆。`addAnger`/`setAnger` 自动登记挑衅者；`retainPlayers` 仅移除谓词拒绝者的 anger/provokers/全部记忆并返回移除条目数（实体只对死亡玩家拒绝）；带 `active` 谓词的 `decayIfDue` 只衰减活跃玩家，离线/旁观愤怒冻结；`clearHearing` 清空愤怒与听觉/限频记忆但保留挑衅者资格；由 `AngerLedgerTest` 覆盖 |
 | `GazeWatch` | `isWatching(dx, dy, dz, lx, ly, lz, distance)`、`MAX_ANGLE_DEGREES = 60`、`MAX_RANGE = 32` | 纯几何的「玩家是否注视目标」判定，不依赖 Minecraft；由 `GazeWatchTest` 覆盖 |
 | `SonicCycle` | `CHARGE_TICKS = 34`、`INTERVAL_TICKS = 160`、`tick()`（返回本 tick 是否开炮）、`isIdle()`、`isCharging()`、`reset()` | 声波蓄力/间隔节拍；实体持有两个实例（Boss 阶段 / 阶段 1）；由 `SonicCycleTest` 覆盖 |
 | `AttackBand` | `forDistance(phase, distanceSquared)` → `MELEE` / `SPIT` / `RANDOM` / `SONIC` / `CHASE_ONLY` | 距离→攻击档的查表（顺序即优先级，覆盖 `(5,16]` / `(16,24]` / `(24,64]` 等连续区间）；由 `AttackBandTest` 覆盖 |

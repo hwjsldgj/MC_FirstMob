@@ -24,7 +24,7 @@ Minecraft **1.21.1 Fabric** 模组「肃静」（`hush`），新增生物「姚�
 $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 .\gradlew.bat build     # 产物 build/libs/hush-0.1.0-SNAPSHOT.jar
-.\gradlew.bat test      # 纯逻辑单测 48 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
+.\gradlew.bat test      # 纯逻辑单测 49 条 / 7 个类，不需要进入游戏（类名与条数见下方代码结构）
 .\gradlew.bat runClient # 开发客户端，日志 run/logs/latest.log
 ```
 
@@ -71,7 +71,7 @@ src/test/java/com/example/hush
 │   ├── SonicCycleTest.java         # 声波蓄力/间隔节拍（5）
 │   └── AttackBandTest.java         # 距离 → 攻击档查表（6）
 ├── hearing
-│   └── AngerLedgerTest.java        # 愤怒、挑衅者资格、配对窗口、限频、衰减、死亡/无效玩家清理的 JUnit 用例（15）
+│   └── AngerLedgerTest.java        # 愤怒、挑衅者资格、配对窗口、限频、活跃衰减/离线冻结、死亡清除的 JUnit 用例（16）
 ├── spawn
 │   └── ClassroomPolicyTest.java    # 80/100 概率边界、只掷一次、建成后不再提供（6）
 └── entity
@@ -96,7 +96,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 9. 刷怪蛋模型不能写 `"parent": "item/generated"`。
 10. 口水与近战的伤害类型必须 `scaling: never`；声波用 `minecraft:sonic_boom`。
 11. 反击计数只在 `shootAt` / `tryAttack` 命中时扣减。
-12. Boss 形态退回只在连续 600 tick 无目标时发生；退回后血量仍 <80% 时必须重新获得目标才再次变身（`bossFormDormant`）。
+12. Boss 形态退回只在连续 600 tick 无可攻击目标且没有离线/旁观暂离的挑衅者时发生（`hasPendingProvoker()` 为真则暂停计时等待返回）；退回后血量仍 <80% 时必须重新获得目标才再次变身（`bossFormDormant`）。
 13. 护甲每 tick 按阶段重算：5/10/15/20，韧性恒 0；`Attack Damage` 属性基础值同步为阶段基础近战 5/8/8/10，实际命中读取最终属性值（力量 I 在阶段 3/4 实际 +3 → 11/13）；阶段重算必须比较基础值，不能比较被状态效果修饰的最终值。
 14. 脱战回血只在玩家 200 tick 未造成伤害且未满血时挂生命恢复 I；满血或被再次打中立即移除。
 15. 听觉只有一个愤怒入口：振动是主来源，音效只补"同一动作没有 GameEvent"的声音（2 tick 配对）。
@@ -108,8 +108,8 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 21. 空闲传送落点的 3×3 足迹必须完整位于 `WorldBorder` 内；越界跳过，近点/fallback 都无解时留在原位并在 100 tick 后重试。
 22. 平原村庄教室只在普通平原村庄的 `minecraft:village/plains/houses` 主池插入：`ClassroomPolicy.CHANCE_PERCENT = 80`、`ROLL_BOUND = 100`，每个村庄只掷一次；命中后最多建成一间（确认教室已进入 `children` 后不再提供）。不要改成覆盖 `houses.json` 或按权重/槽位重复抽取，那会破坏 80% 与每村最多一间。
 23. `data/hush/structure/classroom.nbt` 当前是占位（原版 `plains_small_house_1` 复制件，两个 Jigsaw 的池置为 `minecraft:empty`，室内加姚永寿实体）；实体 NBT 必须保留 `id = hush:yao_yongshou`、`CustomName = {"text":"姚永寿"}`、`PersistenceRequired:1b`、无 `UUID`、不用刷怪笼。用户自制教室直接覆盖该文件，别改代码里的模板 ID。
-24. 玩家死亡、离线或旁观后不得保留其愤怒或挑衅者资格：`YaoYongshouEntity` 每服务端 tick 调用 `AngerLedger.retainPlayers`，只保留在线、存活且非旁观的玩家；被移除者的 `anger`、`provokers` 与 `lastGameEvent`/`lastSupplement`/`lastWalk`/`lastJump`/`lastHurt` 一并清除，同时清掉指向失效玩家的当前目标、反击/攻击者、`sonicTarget`、阶段 3/4 `lockTarget` 并停止寻路；重连或复活后不会恢复旧仇恨。不要退回「只在每 20 tick 衰减时按玩家存在清理」。
-25. 未攻击过姚永寿且未发出被它听到声音的玩家不得被索敌：阶段 1 只由愤怒/受击反击产生目标；阶段 2+ 的 `resolveBossTarget` 只能从 `ledger.isProvoker(uuid)` 的玩家中选（`nearestProvoker` / `getEligibleProvoker`），不得回退到任意 `nearestPlayer()`。挑衅者资格不随愤怒衰减，只在无效玩家清理或 `clearHearing()`（退出 Boss）时清掉；Boss 听声只登记资格，不加愤怒/好奇。阶段 3/4 的近战实际伤害必须读取最终 `GENERIC_ATTACK_DAMAGE` 属性（含力量 I 的 +3），不能直接拿 `CombatProfile.meleeDamage`；阶段属性重算必须比较基础值，不能比较被力量修饰的最终值。
+24. 离线/旁观保留、死亡清除：`YaoYongshouEntity.forgetInvalidPlayers` 的账本谓词是 `player == null || player.isAlive()`——离线（找不到玩家）和旁观（仍存活）都**保留** `anger`/`provokers`/听觉记忆，只清指向他们的当前目标、反击/攻击者、`sonicTarget`、阶段 3/4 `lockTarget`、Boss 声波节拍与寻路；返回后阶段 1 从冻结的愤怒继续、Boss 凭保留的挑衅者资格重新锁定。`AngerLedger.decayIfDue(..., active)` 只衰减在线、存活且非旁观玩家，离线/旁观愤怒冻结。玩家死亡由 `ServerLivingEntityEvents.AFTER_DEATH` 即时调用 `forgetPlayerOnDeath(uuid)` 清空该玩家全部账本与实体引用（tick 账本清理只对在线已死亡者兜底），不依赖离线清理。`clearHearing()` 只清愤怒/听觉/限频记忆，**不得**清 `provokers`。
+25. 未攻击过姚永寿且未发出被它听到声音的玩家不得被索敌：阶段 1 只由愤怒/受击反击产生目标；阶段 2+ 的 `resolveBossTarget` 只能从 `ledger.isProvoker(uuid)` 的玩家中选（`nearestProvoker` / `getEligibleProvoker`），不得回退到任意 `nearestPlayer()`。挑衅者资格不随愤怒衰减；离线、旁观、退出 Boss（`clearHearing`）都保留，只随玩家死亡（AFTER_DEATH）或服务器关闭清空，愤怒与资格不写 NBT。Boss 阶段存在离线/旁观挑衅者时 `hasPendingProvoker()` 使 `updateBossFormRevert` 暂停退回计时等待返回；没有可用/暂离挑衅者且连续 600 tick 无目标才退回。Boss 听声只登记资格，不加愤怒/好奇。阶段 3/4 的近战实际伤害必须读取最终 `GENERIC_ATTACK_DAMAGE` 属性（含力量 I 的 +3），不能直接拿 `CombatProfile.meleeDamage`；阶段属性重算必须比较基础值，不能比较被力量修饰的最终值。
 
 完整的判定条件、阈值与验收用例见 [docs/SPEC.md](docs/SPEC.md)。
 
@@ -137,7 +137,7 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 12. **反击停不下来**：换基类前 `LlamaEntity` 的 `targetSelector` 里有 `SpitRevengeGoal`，它会在清空目标后立刻锁回上次攻击者；现在虽已换 `PathAwareEntity`，`initGoals` 仍先 `goalSelector.clear` / `targetSelector.clear` 再重建，不要改回继承羊驼。
 13. **属性表要自己补**：换基类后 `MobEntity` 没有羊驼的移动/跟随/台阶/摔伤，`ModEntities` 必须补齐 `movement_speed 0.175`、`follow_range 40`、`step_height 1`、`safe_fall_distance 6`、`fall_damage_multiplier 0.5`；`initAttributes(Random)` 的旧覆盖要删掉（新基类没有这个方法）。
 14. **振动事件不是同一 tick 到达**：按距离延迟；音效补充靠 `accepts` 同 tick 标记 + `undoSupplementIfAny` 回滚。
-15. **阶段回退**：回血跨过阈值只降阶段与撤增益，不直接退出 Boss 形态；退出只走 600 tick 无目标。
+15. **阶段回退**：回血跨过阈值只降阶段与撤增益，不直接退出 Boss 形态；退出只走 600 tick 无目标且无暂离挑衅者，退回时保留挑衅者资格。
 16. **掉落经验固定 500**：`getXpToDrop` 直接返回 `BOSS_XP_REWARD`，非 Boss 形态也一样；要改先改 SPEC 与 README。
 17. **注视遮挡按碰撞箱算**：`isWatchedByPlayer` 每 5 tick 用 `RaycastContext.ShapeType.COLLIDER` 射线一次，玻璃、树叶也会挡住；别改成每 tick 射线，也别改成只看距离与夹角。
 18. **冒烟只证明口水能命中**：假玩家切生存、站在口水档，断言血量下降；具体伤害与穿甲数值受上限/抗性/击退影响，CI 上不稳定，仍要手工验。
@@ -146,9 +146,9 @@ docs/                               # SPEC / API / COUPLING / ARCHITECTURE / BRE
 21. **旧存档的羊驼标签**：`Tame`/`ChestedHorse`/`Variant`/`Strength`/`Age` 在新基类下没有对应字段，读档时会被忽略；冒烟用带这些标签的 `summon` 守住「不崩、血量仍 100」。
 22. **教室别只改 `houses.json`**：原版房屋池只按权重反复抽取，保证不了「每村 80%、最多一间」。`VillageClassroomMixin` 重定向的是 `StructurePoolBasedGenerator$StructurePoolGenerator#generatePiece` 里主池的 `getElementIndicesInRandomOrder`（`ordinal = 0`）；命中后把教室放在候选首位让原版碰撞逻辑尝试，下一轮看到 `children` 已有该元素就封顶。不要往 `json` 里追加教室元素或在命中后立刻 `markBuilt()`（教室可能放不下而白占名额）。
 23. **占位模板要小，且清空 Jigsaw 池**：教室占位最终用 `plains_small_house_1`（7×7×7）。复制 NBT 后把 `building_entrance`（`[0,0,3]`）与 `bottom`（`[3,0,3]`）两个 Jigsaw 的 `pool` 都改成 `minecraft:empty`：前者不再向外接街道，后者不再生成村民；`name`/`target`/`joint`/`final_state` 保留，室内 `(3.5, 1.0, 3.5)` 放姚永寿。**别改回大占位的 `plains_library_1`（11×10×17）**：实测 74 个普通平原村庄只有 21 间真正落下（大量命中后放不下）；换小房屋后同一批 74 村 64 间、64 次命中全部落下。自制教室也建议只保留朝街的 `building_entrance`，不放刷怪笼、不写 `pool = village/plains/streets`。
-24. **死亡/离线必须清空该玩家全部仇恨状态**：`AngerLedger.retainPlayers` 除 `anger` 外，还要清 `provokers`、`lastGameEvent`、`lastSupplement`、`lastWalk`、`lastJump`、`lastHurt`；实体层还要清当前目标、`revengeMode`/攻击者、`sonicTarget`、`lockTarget`。只删账本不清目标引用，离线/死亡玩家的旧实体引用会残留到反击超时或被 Boss「最近玩家」回退重新选中；只在衰减时清也不够。验收用 A24/A33/A34。
+24. **离线/旁观不是清除，死亡才是**：不要把离线/旁观玩家传给 `retainPlayers` 当成该清除——实体账本谓词只拒绝在线已死亡者（`player == null || player.isAlive()`），死亡由 `AFTER_DEATH` 调 `forgetPlayerOnDeath(uuid)` 清 `anger`/`provokers`/全部记忆与目标引用，覆盖死亡后立刻断开。离线/旁观只清实体级目标引用（`dropInvalidTarget`）并保留账本；`decayIfDue` 必须传活跃谓词冻结他们的愤怒；`clearHearing()` 不能清 `provokers`；Boss 退回要等 `hasPendingProvoker()` 的离线/旁观挑衅者返回。Carpet 假玩家的 `/kill` 直接断开、不触发玩家 `onDeath`，可用来模拟纯离线；真实死亡测试用致命 `/damage ... minecraft:generic_kill` 触发 `AFTER_DEATH`（日志 `HEARING forget`）。验收用 A17/A24/A33/A34/A38/A39。
 25. **力量 I 必须真的进近战伤害**：`tryAttack` 自定义伤害类型里不能用表值 `meleeDamage()` 作为结算伤害，必须读取 `getAttributeValue(GENERIC_ATTACK_DAMAGE)`；否则阶段 3/4 虽显示力量 I、属性面板也显示 11/13，实际命中仍是 8/10。`updateFormAttributes` 的早退比较也必须用 `getBaseValue()`，拿 `getAttributeValue()` 比较会因力量修饰每 tick 误判，把 `FORM` 调试日志刷爆。`ensureInfiniteEffect` 返回 `addStatusEffect` 的真实结果。验收用 A37 与 `fake_player_smoke.py` 的阶段 2/3 断言。
-26. **Boss 不得回退到任意最近玩家**：`nearestPlayer()` 还服务于空闲跟随/注视，不能直接改它的含义；Boss 索敌用 `nearestProvoker` / `getEligibleProvoker` / `isEligibleProvoker`。阶段 2+ 的 `YaoVibrationCallback.accepts` 不能再因 `bossForm` 直接拒绝，`dispatchSupplement` 也不能跳过 Boss，否则「发出声音」的玩家永远不会成为 Boss 可锁定目标；但 Boss 分支只能 `markProvoker`，不要写 `anger`/配对/好奇。`clearHearing()` 会清挑衅者资格（退出 Boss 即重置），离线/死亡/旁观由每 tick `retainPlayers` 清。验收用 A34–A36 与本地 R4 回归。
+26. **Boss 不得回退到任意最近玩家**：`nearestPlayer()` 还服务于空闲跟随/注视，不能直接改它的含义；Boss 索敌用 `nearestProvoker` / `getEligibleProvoker` / `isEligibleProvoker`。阶段 2+ 的 `YaoVibrationCallback.accepts` 不能再因 `bossForm` 直接拒绝，`dispatchSupplement` 也不能跳过 Boss，否则「发出声音」的玩家永远不会成为 Boss 可锁定目标；但 Boss 分支只能 `markProvoker`，不要写 `anger`/配对/好奇。挑衅者资格在 `clearHearing()`、离线、旁观期间都保留（仅死亡事件或关服清除）；Boss 无可用目标但有离线/旁观挑衅者时由 `hasPendingProvoker()` 暂停退回计时。验收用 A34–A36、A38、A39 与本地 R4/R5 回归。
 
 ## 验证流程
 
