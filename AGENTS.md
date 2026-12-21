@@ -75,7 +75,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 1. `.\gradlew.bat build`：`BUILD SUCCESSFUL`，54 条单测全绿；本地 `build` 不校验 JSON/语言键，这两项由 CI 独立步骤执行（CI 同样跑 `build`）。
 2. `.\gradlew.bat runClient`：进世界不抛 `InvalidMixinException`；测试前先 `/kill @e[type=hush:yao_yongshou]` 再 `/summon hush:yao_yongshou ~ ~ ~`。
 3. 手工回归：按 [SPEC §10](docs/SPEC.md#10-验收用例) 逐项做，改到哪条验哪条；改教室加 [§10.1](docs/SPEC.md#101-村庄教室验收)。
-4. 服务端冒烟：按 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟) 跑 24 项断言（CI 门槛 24 项全过）。
+4. 服务端冒烟：按 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟) 跑 23 项断言（CI 门槛 23 项全过）。
 5. **自动化验证不到**（PR 里必须写明）：具体伤害/穿甲数值、真实近战 11 点、血条/音效/粒子、原版贴图与音效是否改名、离线重连与真实断线。
 
 `BUILD FAILED`、`InvalidMixinException`、CI 变红：先看 [DEV-ENV §9 常见失败与排查](docs/DEV-ENV.md#9-常见失败与排查)。
