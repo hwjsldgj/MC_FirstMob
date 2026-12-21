@@ -115,7 +115,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 | [接口文档](docs/API.md) | 注册 ID、Java 成员、Mixin、资源契约 |
 | [AGENTS](AGENTS.md) | 工程入口：协作铁律、事实来源、命令、代码结构、硬约束速查、验证与 Git/PR |
 | [CHANGELOG](CHANGELOG.md) | 版本变更 |
-| [巡检 P0](docs/AUDIT-P0.md) | P0 已知问题（仅登记，本轮不修复） |
+| [巡检 P0](docs/AUDIT-P0.md) | 两项 P0 的根因、修复与待实机复核项 |
 
 ## 目录结构
 
@@ -132,7 +132,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 - 注视判定按方块碰撞箱算遮挡：隔墙不算，但玻璃、树叶这类有碰撞箱的方块也会挡住；每 5 tick 采样一次，最多晚 0.25 秒才反应。
 - 基类已换成 `PathAwareEntity`：没有幼年、繁殖、骑乘与箱子；旧存档里羊驼遗留的 `Tame` / `Variant` 等标签会被忽略，实体本身可直接继续用。
 - 击杀掉落固定 **500 点**经验，非 Boss 形态也一样。
-- 巡检发现的 P0 已知问题仅登记在 [docs/AUDIT-P0.md](docs/AUDIT-P0.md)，本轮不修复；修复前不得把其中的行为当作已满足规范。
+- 两项巡检 P0（部分穿甲加回值、阶段 4 再生遮挡脱战再生）已在 `fix/p0-armor-regen` 分支修复；根因与实机复核项见 [docs/AUDIT-P0.md](docs/AUDIT-P0.md)。
 
 ## 许可
 

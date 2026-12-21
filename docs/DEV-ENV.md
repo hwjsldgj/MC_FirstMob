@@ -39,13 +39,13 @@ $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 .\gradlew.bat build      # 编译 + 单测；不校验 JSON/语言键（由 CI 独立步骤执行）；产物 build/libs/hush-1.0.0-beta.1.jar
-.\gradlew.bat test       # 只跑纯逻辑单测：49 条 / 7 个类，不需要进入游戏
+.\gradlew.bat test       # 只跑纯逻辑单测：54 条 / 8 个类，不需要进入游戏
 .\gradlew.bat runClient  # 开发客户端，日志 run/logs/latest.log
 git status --short
 git log --oneline -5
 ```
 
-单测分布（总数 49）：`CombatProfile` 10、`AngerLedger` 16、`AttackBand` 6、`ClassroomPolicy` 6、`GazeWatch` 5、`SonicCycle` 5、`TeleportSearch` 1。
+单测分布（总数 54）：`CombatProfile` 10、`AngerLedger` 16、`AttackBand` 6、`ClassroomPolicy` 6、`GazeWatch` 5、`SonicCycle` 5、`ArmorPiercing` 5、`TeleportSearch` 1。
 
 ## 5. 本地复现服务端冒烟
 
@@ -65,7 +65,7 @@ python fake_player_smoke.py --report ..\build\smoke-report.txt --log ..\run\logs
 python rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
 ```
 
-假玩家脚本共 23 项断言，CI 门槛为 `grep -c '^- PASS'` = 23（全部通过）。
+假玩家脚本共 24 项断言，CI 门槛为 `grep -c '^- PASS'` = 24（全部通过）；其中阶段 4 回归会先确认脱战无限再生 I 已生效，再检查突破 30% 后可见层为限时再生 II 且 NBT 无 `hidden_effect`。
 
 ## 6. GitHub CLI 环境
 
@@ -86,7 +86,7 @@ python rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
 `.github/workflows/build.yml`，PR 与 `main` push 触发，JDK 21，两个 job：
 
 - `build`（必需检查）：JSON/语言键校验 → `./gradlew build`（含单测）→ 上传 `hush-*.jar`（排除 `-sources.jar`）；失败时上传测试报告。
-- `smoke`：无头 `runServer` 两阶段 —— ① 用 `ci/smoke-datapack` 验证启动、Mixin、实体注册、summon；② 假玩家脚本（Carpet 1.4.147，SHA-512 校验）跑 23 项断言，门槛 23 项全部通过，最后 RCON 停服。纯文档 PR 自动跳过。
+- `smoke`：无头 `runServer` 两阶段 —— ① 用 `ci/smoke-datapack` 验证启动、Mixin、实体注册、summon；② 假玩家脚本（Carpet 1.4.147，SHA-512 校验）跑 24 项断言，门槛 24 项全部通过，最后 RCON 停服。纯文档 PR 自动跳过。
 - action 按 commit SHA 固定，`runs-on: ubuntu-24.04`，由 dependabot 每周升级。
 
 ## 8. 权限与隐私
@@ -107,7 +107,7 @@ python rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
 | 单测失败但刚在本地跑绿 | 增量产物或旧 class | `clean build` 先复现，再判断是代码还是环境 |
 | `InvalidMixinException` | 注入点签名与 1.21.1 不符，或 `required: true` 的 Mixin 没注入 | 只支持 1.21.1；对照 [API](API.md) 的 Mixin 清单与描述符 |
 | 进游戏粉黑格 / 无声 | 原版贴图或音效事件被改名 | CI 查不出，手工核 `textures/entity/zombie/zombie.png` 与 `entity.llama.*` 事件名 |
-| 冒烟 PASS < 23 | 未超平坦、缺 datapack、Carpet 未加载 | 先核 §5 的 `level-type=minecraft\:flat`、`run/smoke/datapacks`、`run/mods`；报告在 `build/smoke-report.txt` |
+| 冒烟 PASS < 24 | 未超平坦、缺 datapack、Carpet 未加载 | 先核 §5 的 `level-type=minecraft\:flat`、`run/smoke/datapacks`、`run/mods`；报告在 `build/smoke-report.txt` |
 | `gh` 报未登录 / 找不到命令 | `APPDATA`、`LOCALAPPDATA` 缺失或不在 PATH | 见 §6：在 PATH 中直接调用，否则用完整路径 |
 | `gh pr merge` 被 ruleset 拒 | 分支保护要求第二人批准 | 见 §6 的实测记录，不要关规则集凑合 |
 
