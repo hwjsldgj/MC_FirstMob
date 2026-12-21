@@ -204,7 +204,7 @@ jobs:
           test -f "$REPORT" || fail "fake player report missing"
           ! grep -q '^- FAIL' "$REPORT" || fail "fake player assertions failed"
           pass=$(grep -c '^- PASS' "$REPORT" || true)
-          test "$pass" -eq 23 || fail "only $pass assertions passed (expected 23)"
+          test "$pass" -eq 24 || fail "only $pass assertions passed (expected 24)"
           echo "fake player assertions passed: $pass"
 
       - name: Upload server log

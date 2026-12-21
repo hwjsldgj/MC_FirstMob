@@ -491,6 +491,9 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 
 	/** 阶段 4 额外增益：抗性提升 I、生命恢复 II、速度 I、力量 I、伤害吸收 I，各 3 分钟。 */
 	private void applyPhase4Buffs() {
+		// 先收回本机制的无限再生 I：否则原版升级会把较强但限时的再生 II 放在可见层，
+		// 把无限再生 I 塞进 hiddenEffect；挨打清标志后它会在 180 秒后重新出现并永久回血。
+		this.clearOutOfCombatRegen();
 		this.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, CombatProfile.PHASE_4_BUFF_TICKS, 0,
 				false, true, true));
 		this.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, CombatProfile.PHASE_4_BUFF_TICKS, 1,

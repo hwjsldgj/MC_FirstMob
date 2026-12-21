@@ -281,12 +281,21 @@ class Smoke:
         self.wait_for("phase 3 strength I (infinite)", lambda: self.effect_info("strength") == (0, -1), timeout=5)
         self.wait_for("phase 3 attack damage includes Strength I (base 8 + 3)",
                       lambda: self.attribute("attack_damage") == 11.0, timeout=5)
+        # P0-2 回归：先让脱战无限再生 I 真正生效，再跌破 30% 触发阶段 4 再生 II。
+        self.wait_for("out-of-combat regeneration I active before phase 4",
+                      lambda: self.effect_info("regeneration") == (0, -1), timeout=20)
 
         self.command(f"data modify entity {ENTITY} Health set value 25f")  # <30%
         self.wait_for("phase 4 armor 20", lambda: self.attribute("armor") == 20.0, timeout=5)
         self.wait_for("boss scale 2", lambda: self.attribute("scale") == 2.0, timeout=5)
         self.wait_for("phase 4 resistance", lambda: self.has_effect("minecraft:resistance"), timeout=5)
         self.wait_for("phase 4 strength", lambda: self.has_effect("minecraft:strength"), timeout=5)
+        effects = self.command(f"data get entity {ENTITY} active_effects")
+        regen = self.effect_info("regeneration")
+        self.check("phase 4 regen II replaces owned regen I without hidden infinite layer",
+                   regen is not None and regen[0] == 1 and regen[1] > 0
+                   and "hidden_effect" not in effects,
+                   f"regen={regen} hidden={'hidden_effect' in effects}")
 
     def scenario_combat(self) -> None:
         """Boss 形态下玩家在 6~16 格：应吐口水。口水实体只存活 1~2 秒，
