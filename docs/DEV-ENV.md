@@ -1,6 +1,6 @@
 # 开发环境与工具链
 
-本文件是 [AGENTS.md](../AGENTS.md) 常用命令部分的细节展开：路径、镜像、两套游戏目录、冒烟复现、`gh` 与 CI 配置。日常只需记住 AGENTS 里的三条命令；换机器、排查下载/登录/CI 问题时看这里。
+本文件展开 [AGENTS.md §3 常用命令](../AGENTS.md#3-常用命令)：路径、镜像、两套游戏目录、冒烟复现、`gh` 与 CI 配置，以及发版脚本。日常只需记住 AGENTS 里的三条命令；换机器、排查下载/登录/CI 问题时看这里。
 
 ## 1. 宿主与路径
 
@@ -77,9 +77,7 @@ python rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
   $env:LOCALAPPDATA='C:\Users\90579\AppData\Local'
   ```
 
-- 仓库 `hwjsldgj/MC_FirstMob`（public）。规则集用 `gh api repos/hwjsldgj/MC_FirstMob/rulesets` 查，关键现状（2026-12-21 00:30 核实）：禁止删除 `main` 与强推；必须走 PR；0 个必需批准但必须解决全部 review 线程；无 bypass 角色（`--admin` 也绕不过）；必需检查 `build`；自动合并关闭。合并后自动删源分支由仓库设置负责，不在 ruleset 规则内。
-
-> **历史实测**：2026-11-19 规则集曾开启 `require_last_push_approval`，作者 `gh pr merge` 被拒（`the base branch policy prohibits the merge`）；关闭该选项后恢复 `CLEAN`。若重新开启，需要第二个账号批准或先改规则集。
+- 仓库 `hwjsldgj/MC_FirstMob`（public）。查询：`gh api repos/hwjsldgj/MC_FirstMob/rulesets`；规则集现状（禁删/禁强推、必须走 PR、必需 `build`、必须解决线程、无 bypass）与 `require_last_push_approval` 的历史实测只在 [GIT-PR §5](agents/GIT-PR.md#5-仓库规则集main) 维护。
 
 ## 7. CI 工作流
 
@@ -109,7 +107,7 @@ python rcon_cmd.py 127.0.0.1 25575 hush-smoke --file <命令文件>
 | 进游戏粉黑格 / 无声 | 原版贴图或音效事件被改名 | CI 查不出，手工核 `textures/entity/zombie/zombie.png` 与 `entity.llama.*` 事件名 |
 | 冒烟 PASS < 23 | 未超平坦、缺 datapack、Carpet 未加载 | 先核 §5 的 `level-type=minecraft\:flat`、`run/smoke/datapacks`、`run/mods`；报告在 `build/smoke-report.txt` |
 | `gh` 报未登录 / 找不到命令 | `APPDATA`、`LOCALAPPDATA` 缺失或不在 PATH | 见 §6：在 PATH 中直接调用，否则用完整路径 |
-| `gh pr merge` 被 ruleset 拒 | 分支保护要求第二人批准 | 见 §6 的实测记录，不要关规则集凑合 |
+| `gh pr merge` 被 ruleset 拒 | 分支保护要求第二人批准 | 见 [GIT-PR §5](agents/GIT-PR.md#5-仓库规则集main)，不要关规则集凑合 |
 
 排查完仍不明确的，把失败的任务名 + 关键报错行 + `git status --short` 一起贴出来，不要贴整份日志。
 
@@ -132,7 +130,7 @@ git push origin v<version>
 gh release create v<version> --title "<version>" --notes-file build\release-notes.md
 ```
 
-- 片段命名 `YYYY-MM-DD-HHMM-<kind>.md`（`new` 自动生成，同分钟重名加 `-2`），`kind` 取 `added` / `fixed` / `changed` / `engineering` / `docs`；正文只写 `- ` 条目，续行缩进两格，见 [changelog.d/README.md](../changelog.d/README.md)。
+- 片段命名、`kind` 取值与正文格式见 [changelog.d/README.md](../changelog.d/README.md)；本节不重复。
 - `release --version` 必须是 `1.0.0-beta.1` 这种形式（不带 `v`），且不能与 `CHANGELOG.md` 已有小节重名；`--date` 为 `YYYY-MM-DD`。写错直接报错退出，不会落盘。
 - `release` 不加 `--write` 只预览；写入成功后才会删除片段，失败时片段保留。`notes` 在没有片段时打印提示并以 exit 0 结束。
 - 破坏性变更仍需先登记 [BREAKING](BREAKING.md)，Release 不能替代仓库内记录。

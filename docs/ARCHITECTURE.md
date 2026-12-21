@@ -75,7 +75,7 @@ com.example.hush
 
 | 层 | 自动覆盖 | 覆盖不到 |
 | --- | --- | --- |
-| JUnit（54 条） | `CombatProfile` 10、`AngerLedger` 16、`GazeWatch` 5、`SonicCycle` 5、`AttackBand` 6、`ArmorPiercing` 5、`TeleportSearch` 1、`ClassroomPolicy` 6 | 任何 Minecraft 类型；Mixin 实际注入后的护甲结算与阶段 4 再生层时序；世界边界内外的真实传送；原版 Jigsaw 放置、特定种子的自然村庄频率；实体 tick 对离线/旁观/死亡玩家的分支与 `AFTER_DEATH` 事件接线 |
+| JUnit（54 条） | 纯数值与几何规则；逐类分布见 [DEV-ENV §4](DEV-ENV.md#4-常用命令) | 任何 Minecraft 类型；Mixin 实际注入后的护甲结算与阶段 4 再生层时序；世界边界内外的真实传送；原版 Jigsaw 放置、特定种子的自然村庄频率；实体 tick 对离线/旁观/死亡玩家的分支与 `AFTER_DEATH` 事件接线 |
 | `smoke` 数据包 | 启动、Mixin 应用、实体注册、summon、口水实体 | 客户端 |
 | `smoke` 假玩家（23 项） | 属性表（血量/移速/跟随）、旧羊驼 NBT 忽略、注视冻结日志与背对对照、注视遮挡（墙后不算、拆墙恢复）、注视静止、Boss 形态、阶段 2/3/4 护甲与体型、阶段 2 抗性/速度无限时长、阶段 3 力量无限时长与攻击力 11、阶段 4 增益、开火日志、口水命中生存玩家（掉血）、脱战回血 | 具体伤害/穿甲数值、真实近战 11 点、阶段 4 额外增益触发与再生层所有权、无端路人不索敌、离线重连、血条/音效/粒子 |
 
