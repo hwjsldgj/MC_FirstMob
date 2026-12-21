@@ -13,7 +13,7 @@
 | [AGENTS](../AGENTS.md) | 工程入口：协作铁律、事实来源、项目速览、命令、代码结构、硬约束速查、验证、Git/PR、文档维护 | 协作者 / AI |
 | [PITFALLS](PITFALLS.md) | 硬约束与踩坑全量：按主题的约束、原因、验收编号与条目 ID（`P1-01`…） | 开发者 / 维护者 |
 | [DEV-ENV](DEV-ENV.md) | 开发环境细节：JDK/缓存/镜像、两套游戏目录、冒烟复现、`gh` 与 CI 配置、故障排查 | 协作者 / 换机排障 |
-| [AUDIT-P0](AUDIT-P0.md) | 巡检 P0 已知问题：仅登记，本轮不修复，修复前不得当作已满足规范 | 维护者 |
+| [AUDIT-P0](AUDIT-P0.md) | 巡检 P0 的根因、修复内容与仍需实机复核的验收项 | 维护者 |
 | [CHANGELOG](../CHANGELOG.md) | 版本变更（发版脚本生成，平时不读） | 发版人 |
 
 ## 阅读顺序
@@ -49,4 +49,4 @@
 | 新增或推翻一条硬约束 | [PITFALLS](PITFALLS.md)（新编号）+ [AGENTS §6](../AGENTS.md#6-硬约束速查) |
 | 环境、命令、镜像、CI | [DEV-ENV](DEV-ENV.md) |
 
-发版时才由 `python ci/changelog.py release --version X --write` 把片段合并进 `CHANGELOG.md`，`CHANGELOG.md` 是生成物，平时不读也不改。当前 `1.0.0-beta.1` 的发布正文是历史累积的原始片段、含中间阶段数据，以根目录当前 [README](../README.md)/[SPEC](SPEC.md)/[API](API.md) 为准；未来发版必须从片段整理面向用户的说明，不再用累积旧条目堆叠。巡检发现的 P0 已知问题仅登记在 [AUDIT-P0](AUDIT-P0.md)，不声称已修复。
+发版时才由 `python ci/changelog.py release --version X --write` 把片段合并进 `CHANGELOG.md`，`CHANGELOG.md` 是生成物，平时不读也不改。当前 `1.0.0-beta.1` 的发布正文是历史累积的原始片段、含中间阶段数据，以根目录当前 [README](../README.md)/[SPEC](SPEC.md)/[API](API.md) 为准；未来发版必须从片段整理面向用户的说明，不再用累积旧条目堆叠。巡检两项 P0 的修复与验收状态记录在 [AUDIT-P0](AUDIT-P0.md)，自动检查通过不等于已完成实机数值复核。

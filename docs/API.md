@@ -187,7 +187,7 @@ public class Hush implements ModInitializer {
 | Mixin 类 | 目标 | 方法 | 注入点 | 作用 |
 | --- | --- | --- | --- | --- |
 | `PlayerSoundMixin` | `PlayerEntity` | `playSound(Lnet/minecraft/sound/SoundEvent;FF)V` | `HEAD` | 采集玩家音效，只补没有 GameEvent 的声音；潜行时该玩家的音效补充通道整体关闭 |
-| `LivingEntityArmorMixin` | `LivingEntity` | `applyArmorToDamage(Lnet/minecraft/entity/damage/DamageSource;F)F` | `ModifyVariable(HEAD)` + `Inject(RETURN)` | 先把穿甲值从护甲计算中扣除，结算后加回 |
+| `LivingEntityArmorMixin` | `LivingEntity` | `applyArmorToDamage(Lnet/minecraft/entity/damage/DamageSource;F)F` | `ModifyVariable(HEAD)` + `Inject(RETURN)` | `HEAD` 按原始伤害计算并保存有效穿甲，先从护甲计算中扣除；`RETURN` 把同一份保存值加回，不读取被护甲改写后的 `amount` |
 | `VillageClassroomMixin` | `StructurePoolBasedGenerator$StructurePoolGenerator` | `generatePiece` | `Redirect`：主池 `StructurePool#getElementIndicesInRandomOrder` 调用（`ordinal = 0`） | 每个村庄只判定一次 80%；命中且未建成时把 `hush:classroom` 插到候选首位；确认进入 `children` 后封顶一间 |
 
 配置：
@@ -285,7 +285,7 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 
 ### 6.3 部分穿甲
 
-只传 `YaoArmorPiercingDamageSource`，不要拆成两次 `damage()`：同一 tick 的第二次伤害会触发无敌帧而被吞掉。
+只传 `YaoArmorPiercingDamageSource`，不要拆成两次 `damage()`：同一 tick 的第二次伤害会触发无敌帧而被吞掉。有效穿甲由纯逻辑 `ArmorPiercing.effective/armorSubject/restore` 计算，必须用护甲结算前的原始总伤害封顶，并在 `RETURN` 加回同一份值。
 
 ### 6.4 替换教室模板
 

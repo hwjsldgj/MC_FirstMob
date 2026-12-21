@@ -1,10 +1,12 @@
 package com.example.hush.mixin;
 
+import com.example.hush.combat.ArmorPiercing;
 import com.example.hush.entity.YaoArmorPiercingDamageSource;
 
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -17,30 +19,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityArmorMixin {
+	/**
+	 * 本次调用在护甲结算前保存的有效穿甲值。方法的 {@code amount} 局部量会被原版改写为
+	 * 护甲归约后的值，不能拿它反推穿甲；每次进入 HEAD 都覆盖、RETURN 读完即清零。
+	 */
+	@Unique
+	private float hush$effectivePiercing;
+
 	@ModifyVariable(method = "applyArmorToDamage", at = @At("HEAD"), argsOnly = true)
 	private float hush$excludePiercingFromArmor(float amount, DamageSource source) {
 		if (source instanceof YaoArmorPiercingDamageSource piercingSource) {
-			return Math.max(0.0F, amount - hush$effectivePiercing(piercingSource, amount));
+			this.hush$effectivePiercing = ArmorPiercing.effective(piercingSource.getPiercing(), amount);
+			return ArmorPiercing.armorSubject(amount, this.hush$effectivePiercing);
 		}
+		this.hush$effectivePiercing = 0.0F;
 		return amount;
 	}
 
 	@Inject(method = "applyArmorToDamage", at = @At("RETURN"), cancellable = true)
 	private void hush$addPiercingBack(DamageSource source, float amount, CallbackInfoReturnable<Float> cir) {
-		if (source instanceof YaoArmorPiercingDamageSource piercingSource) {
-			float piercing = hush$effectivePiercing(piercingSource, amount);
-			if (piercing > 0.0F) {
-				cir.setReturnValue(cir.getReturnValue() + piercing);
-			}
+		float piercing = this.hush$effectivePiercing;
+		this.hush$effectivePiercing = 0.0F;
+		if (piercing > 0.0F) {
+			cir.setReturnValue(ArmorPiercing.restore(cir.getReturnValue(), piercing));
 		}
-	}
-
-	/** 穿甲不能超过本次伤害，也不能是负值或非有限值，否则会把总伤害抬高。 */
-	private static float hush$effectivePiercing(YaoArmorPiercingDamageSource source, float amount) {
-		float piercing = source.getPiercing();
-		if (!Float.isFinite(piercing) || !Float.isFinite(amount)) {
-			return 0.0F;
-		}
-		return Math.min(Math.max(0.0F, piercing), Math.max(0.0F, amount));
 	}
 }

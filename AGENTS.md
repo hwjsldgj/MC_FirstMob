@@ -9,7 +9,7 @@
 - **不擅自扩大范围**：只改本次任务需要的文件；无关问题先报告，不顺手重构。
 - **启动游戏前说明**：跑 `runClient` 前一句话说明是否需要协助，目的 **≤15 字**。
 
-提交前五项自检（缺一项不提交）：`build` 过且单测未减少（当前 49）· `git status` 只含本次文件 · 已补 `changelog.d/` 片段（不读也不改 `CHANGELOG.md`）· PR 正文写了「没验证什么」· 新增或编辑后的 PR 描述末尾有官方 DSH 徽章。
+提交前五项自检（缺一项不提交）：`build` 过且单测未减少（当前 54）· `git status` 只含本次文件 · 已补 `changelog.d/` 片段（不读也不改 `CHANGELOG.md`）· PR 正文写了「没验证什么」· 新增或编辑后的 PR 描述末尾有官方 DSH 徽章。
 
 ## 2. 事实来源
 
@@ -30,7 +30,7 @@ $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 .\gradlew.bat build                                    # 编译 + 单测（JSON/语言键校验由 CI 独立步骤执行）
-.\gradlew.bat test                                     # 纯逻辑单测 49 条，不进游戏
+.\gradlew.bat test                                     # 纯逻辑单测 54 条，不进游戏
 .\gradlew.bat test --tests "com.example.hush.combat.*" # 只跑某个包
 .\gradlew.bat clean build                              # 结果可疑时先 clean
 .\gradlew.bat runClient                                # 日志 run/logs/latest.log
@@ -46,7 +46,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 | 路径 | 职责 |
 | --- | --- |
 | `entity/` | 实体编排、口水实体、穿甲伤害源、`TeleportSearch`、`goal/` 下 6 个 AI 目标 |
-| `combat/` | 纯数值与几何：`CombatProfile`、`AttackBand`、`SonicCycle`、`GazeWatch` |
+| `combat/` | 纯数值与几何：`CombatProfile`、`AttackBand`、`SonicCycle`、`GazeWatch`、`ArmorPiercing` |
 | `hearing/` | `AngerLedger`：愤怒、挑衅者资格、配对窗口、衰减 |
 | `visual/` · `spawn/` | Boss 血条与粒子 · `ClassroomPolicy`、`ClassroomStructure` |
 | `mixin/` · `registry/` | 三个 Mixin · `ModEntities`、`ModItems`、`ModSounds` |
@@ -72,7 +72,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 7. 验证流程
 
-1. `.\gradlew.bat build`：`BUILD SUCCESSFUL`，49 条单测全绿；本地 `build` 不校验 JSON/语言键，这两项由 CI 独立步骤执行（CI 同样跑 `build`）。
+1. `.\gradlew.bat build`：`BUILD SUCCESSFUL`，54 条单测全绿；本地 `build` 不校验 JSON/语言键，这两项由 CI 独立步骤执行（CI 同样跑 `build`）。
 2. `.\gradlew.bat runClient`：进世界不抛 `InvalidMixinException`；测试前先 `/kill @e[type=hush:yao_yongshou]` 再 `/summon hush:yao_yongshou ~ ~ ~`。
 3. 手工回归：按 [SPEC §10](docs/SPEC.md#10-验收用例) 逐项做，改到哪条验哪条；改教室加 [§10.1](docs/SPEC.md#101-村庄教室验收)。
 4. 服务端冒烟：按 [DEV-ENV §5](docs/DEV-ENV.md#5-本地复现服务端冒烟) 跑 23 项断言（CI 门槛 23 项全过）。
