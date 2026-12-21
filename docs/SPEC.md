@@ -235,15 +235,7 @@ Boss 阶段的走位与远程攻击统一由 `updateBossCombat` 接管，远程 
 
 ## 8. 资源契约
 
-| 文件 | 作用 |
-| --- | --- |
-| `assets/hush/sounds.json` | 6 个自定义事件，全部 `{"type": "event"}` 转发原版事件 |
-| `assets/hush/lang/zh_cn.json` / `en_us.json` | 实体名、物品名、字幕、死亡信息 |
-| `data/hush/damage_type/yao_spit.json` | 口水伤害类型（`scaling: never`） |
-| `data/hush/damage_type/yao_melee.json` | 近战伤害类型（`scaling: never`） |
-| `assets/hush/models/item/yao_yongshou_spawn_egg.json` | 平面刷怪蛋模型（无 parent、无厚度） |
-| `assets/hush/textures/item/yao_yongshou_spawn_egg.png` | 刷怪蛋贴图 |
-| `data/hush/structure/classroom.nbt` | 平原村庄教室模板（当前为占位：原版平原小房屋 `plains_small_house_1` + 姚永寿实体 NBT） |
+资源文件清单、键名与 JSON 格式的唯一来源是 [API §4 资源与数据契约](API.md#4-资源与数据契约)；本节不重复。改资源前同时对照 [PITFALLS](PITFALLS.md) 的 P6 组。
 
 ## 9. 不变量
 
@@ -342,7 +334,6 @@ Boss 阶段的走位与远程攻击统一由 `updateBossCombat` 接管，远程 
 - 愤怒与挑衅者资格只保存在实体内存，不写 NBT：离线、旁观或退出 Boss 期间保留并在返回后继续生效；服务器关闭/重启或实体卸载重载后内存清空，玩家需重新攻击或发出被听到的声音（旧愤怒同样不保留）。玩家死亡由 `AFTER_DEATH` 主动清除，不依赖离线清理。
 - 阶段 4 的「狂暴」只改血条表现，不改攻速与伤害。
 - 改名后旧存档中的 `firstmob:` 实体不再注册，需要重新召唤。
-- 两项巡检 P0 已按 [AUDIT-P0](AUDIT-P0.md) 修复；其中具体穿甲数值与阶段 4 再生层的实机时序仍属于手工验收，自动化只能覆盖纯数值拆分、构建与服务端冒烟。
 
 ## 12. 生成方式：平原村庄教室
 
