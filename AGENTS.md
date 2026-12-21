@@ -83,12 +83,27 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 ## 8. Git/PR 约定
 
 - 仓库 `hwjsldgj/MC_FirstMob`；`main` 规则集（2026-12-21 00:30 核实）：必须走 PR、必须解决全部 review 线程、必需检查 `build`、禁止强推与删除、无 bypass；合并后自动删源分支由仓库设置负责。详见 [DEV-ENV §6](docs/DEV-ENV.md#6-github-cli-环境)。
-- 大改动一律开分支，提交前缀用 `feat:` / `fix:` / `chore:` / `docs:` / `ci:`；一次提交只做一件事，文档单独用 `docs:`。
+- 大改动一律开分支，分支描述用英文：`feat/<简短描述>` 用于功能分支，`fix/<简短描述>` 用于修复分支。
+- 提交信息格式为 `类型：描述`，描述用中文，类型取下表之一：
+
+  | 类型 | 用途 |
+  | --- | --- |
+  | `功能：` | 新增内容或行为 |
+  | `修复：` | 修复问题 |
+  | `重构：` | 不改变行为的代码调整 |
+  | `文档：` | 文档变更 |
+  | `杂项：` | 构建、配置、杂务 |
+  | `合并：` | 合并分支 |
+  | `流水线：` | CI 配置 |
+  | `测试：` | 测试相关 |
+  | `格式：` | 纯格式调整 |
+
+- 提交粒度：一次提交只包含一个独立完整任务；不要提交只改注释或夹带无关文件的改动。
 
   ```powershell
-  git switch -c fix/xxx
-  git add -A; git commit -m "fix: ..."; git push -u origin fix/xxx
-  gh pr create --base main; gh pr merge --merge --delete-branch
+  git switch -c feat/short-description
+  git add <只列本次文件>; git commit -m "功能：描述本次变更"; git push -u origin feat/short-description
+  gh pr create --base main
   ```
 
 - PR 正文必填三项：**改了什么、怎么验证的、没验证什么**；`gh` 在 PATH 中可直接调用，否则用完整路径 `C:\Program Files\GitHub CLI\gh.exe`，`APPDATA` 缺失时见 [DEV-ENV §6](docs/DEV-ENV.md#6-github-cli-环境)，CI job 细节见 [§7](docs/DEV-ENV.md#7-ci-工作流)。
