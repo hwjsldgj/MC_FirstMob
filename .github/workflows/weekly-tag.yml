@@ -1,8 +1,9 @@
 name: weekly-tag
 
-# 每周一 08:00（Asia/Shanghai；UTC 00:00）给 main 打一个快照 tag。
-# 任一条件不满足就跳过：该 commit 的 build 未绿、自上个 tag 起只有文档改动、HEAD 已被标记、当日 tag 已存在。
-# 只打 tag，不发 Release；对外说明可用 ci/changelog.py notes 生成后再 gh release create。
+# 每周一 08:00（Asia/Shanghai；UTC 00:00）给 main 打快照 tag，并把它发布成 Release：
+# 自动构建模组 jar 作为附件；构建失败则只建 Release、注明原因，不上传任何附件。
+# 打 tag 的条件：该 commit 的 build 已绿、自上个 tag 起有非文档改动、HEAD 未被标记、当日 tag 不存在。
+# 手动发布已有 tag：workflow_dispatch 填 tag；预演：dry_run=true（不构建、不发布）。
 
 on:
   schedule:
@@ -10,26 +11,38 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 只创建本地 tag 并打印，不推送
+        description: 只创建本地 tag 并打印，不构建、不发布
         type: boolean
         default: false
+      tag:
+        description: 发布已存在的 tag（留空则按周更流程新建）
+        type: string
+        default: ''
 
 permissions:
   contents: write
   actions: read
+
+# 与 build.yml 保持一致：runner 在海外，Loom 端点走官方源。
+env:
+  LOOM_ARGS: >-
+    -Ploom_libraries_base=https://libraries.minecraft.net/
+    -Ploom_resources_base=https://resources.download.minecraft.net/
+    -Ploom_version_manifests=https://piston-meta.mojang.com/mc/game/version_manifest_v2.json
 
 concurrency:
   group: weekly-tag
   cancel-in-progress: false
 
 jobs:
-  tag:
+  release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -42,9 +55,28 @@ jobs:
         id: decide
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           skip() { echo "::notice::$1"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; }
+
+          # 手动发布已有 tag：不做周更判定，直接进入构建与发布
+          if [ -n "${INPUT_TAG:-}" ]; then
+            git rev-parse -q --verify "refs/tags/$INPUT_TAG" >/dev/null || {
+              echo "::error::tag $INPUT_TAG 不存在"; exit 1; }
+            if base=$(git describe --tags --abbrev=0 --match 'v*' "${INPUT_TAG}^" 2>/dev/null); then
+              range="$base..${INPUT_TAG}"
+            else
+              range="${INPUT_TAG}"
+            fi
+            {
+              echo "tag=$INPUT_TAG"
+              echo "create=false"
+              echo "range=$range"
+              echo "run=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           sha=$(git rev-parse HEAD)
           git describe --exact-match --tags "$sha" >/dev/null 2>&1 && skip "HEAD 已有 tag，跳过"
@@ -55,13 +87,12 @@ jobs:
             --jq "[.[] | select(.headSha==\"$sha\" and .status==\"completed\")][0].conclusion")
           [ "$conclusion" = "success" ] || skip "build 未通过（${conclusion:-无运行记录}），跳过"
 
-          # 上一个 v* tag 为基准；仓库还没有任何 v* tag 时用根提交，并把说明范围设为 HEAD（含首个提交）
+          # 上一个 v* tag 为基准；仓库还没有任何 v* tag 时用根提交，并把说明范围设为 HEAD
           if base=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null); then
             range="$base..HEAD"
             changed=$(git diff --name-only "$base".."$sha")
             since="自上个 tag $base 起"
           else
-            base=$(git rev-list --max-parents=0 HEAD)
             range="HEAD"
             changed=$(git ls-tree -r --name-only "$sha")
             since="自首个提交起"
@@ -79,13 +110,14 @@ jobs:
 
           {
             echo "tag=$tag"
+            echo "create=true"
             echo "range=$range"
             echo "run=true"
           } >> "$GITHUB_OUTPUT"
           printf '%s\n' "$nondoc" | sed 's/^/  /' | head -n 20
 
       - name: Create tag
-        if: steps.decide.outputs.run == 'true'
+        if: steps.decide.outputs.run == 'true' && steps.decide.outputs.create == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.decide.outputs.tag }}
@@ -93,10 +125,13 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          notes="$RUNNER_TEMP/changelog-notes.md"
+          rm -f "$notes"
+          python3 ci/changelog.py notes --out "$notes" >/dev/null
           {
             echo "周更快照 $(TZ=Asia/Shanghai date +%F)"
             echo
-            git log --no-merges --pretty='- %s' "$RANGE"
+            if [ -s "$notes" ]; then cat "$notes"; else git log --no-merges --pretty='- %s' "$RANGE"; fi
           } > "$RUNNER_TEMP/tag-message.txt"
           git tag -a "$TAG" -F "$RUNNER_TEMP/tag-message.txt"
           if [ "${DRY_RUN:-false}" = "true" ]; then
@@ -107,3 +142,87 @@ jobs:
           gh auth setup-git
           git push origin "$TAG"
           echo "::notice::已推送 $TAG"
+
+      - name: Set up JDK 21
+        if: steps.decide.outputs.run == 'true' && inputs.dry_run != true
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        if: steps.decide.outputs.run == 'true' && inputs.dry_run != true
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      # 失败不中断：后面仍要建 Release 并注明原因。
+      - name: Build jar
+        id: build
+        if: steps.decide.outputs.run == 'true' && inputs.dry_run != true
+        continue-on-error: true
+        run: |
+          chmod +x gradlew
+          ./gradlew clean build $LOOM_ARGS
+
+      - name: Publish release
+        if: steps.decide.outputs.run == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          RANGE: ${{ steps.decide.outputs.range }}
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          version=$(sed -n 's/^version=//p' gradle.properties | head -n1)
+          release_args=()
+          if [[ "$version" == *-* ]]; then release_args=(--prerelease --latest=false); fi
+
+          jar=""
+          if [ "$BUILD" = "success" ]; then
+            mapfile -t jars < <(find build/libs -maxdepth 1 -name '*.jar' \
+              ! -name '*-sources.jar' ! -name '*-dev.jar' ! -name '*-javadoc.jar' | sort)
+            if [ "${#jars[@]}" -gt 0 ]; then
+              jar="${jars[0]}"
+            else
+              echo "::error::build 成功但没有找到 jar，按构建失败处理"
+              BUILD=failure
+            fi
+          fi
+
+          notes="$RUNNER_TEMP/changelog-notes.md"
+          rm -f "$notes"
+          python3 ci/changelog.py notes --out "$notes" >/dev/null
+          {
+            echo "周更快照 $(TZ=Asia/Shanghai date +%F)"
+            echo
+            if [ "$BUILD" = "success" ]; then
+              echo "### 附件"
+              echo
+              echo "- $(basename "$jar")（Fabric 1.21.1 模组，可直接下载安装）"
+            else
+              echo "### 构建状态"
+              echo
+              echo "自动构建失败，本次未上传任何附件。日志：$run_url"
+            fi
+            echo
+            echo "### 提交"
+            echo
+            if [ -s "$notes" ]; then cat "$notes"; else git log --no-merges --pretty='- %s' "$RANGE"; fi
+          } > "$RUNNER_TEMP/release-notes.md"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${release_args[@]}"
+            if [ "$BUILD" != "success" ]; then
+              # 失败时清掉旧附件，保证 Release 上不残留可下载的 jar
+              gh release view "$TAG" --json assets --jq '.assets[].name' \
+                | xargs -r -I{} gh release delete-asset "$TAG" {} -y
+            fi
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${release_args[@]}"
+          fi
+
+          if [ -n "$jar" ]; then
+            gh release upload "$TAG" "$jar" --clobber
+            echo "::notice::已上传 $(basename "$jar")"
+          fi
+          [ "$BUILD" = "success" ] || exit 1

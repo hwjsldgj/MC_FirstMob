@@ -4,45 +4,10 @@
 用法：rcon_stop.py <host> <port> <password> <command>
 只用标准库（socket/struct），CI 的 ubuntu-latest 自带 python3。
 """
-import socket
-import struct
 import sys
 import time
 
-AUTH_TYPE = 3
-COMMAND_TYPE = 2
-REQUEST_ID = 1
-
-
-def packet(request_id: int, packet_type: int, body: str) -> bytes:
-    payload = struct.pack("<ii", request_id, packet_type) + body.encode("utf-8") + b"\x00\x00"
-    return struct.pack("<i", len(payload)) + payload
-
-
-def recv_exact(sock: socket.socket, size: int) -> bytes:
-    data = b""
-    while len(data) < size:
-        chunk = sock.recv(size - len(data))
-        if not chunk:
-            raise OSError("connection closed")
-        data += chunk
-    return data
-
-
-def recv_packet(sock: socket.socket) -> bytes:
-    (length,) = struct.unpack("<i", recv_exact(sock, 4))
-    return recv_exact(sock, length)
-
-
-def send_command(host: str, port: int, password: str, command: str) -> None:
-    with socket.create_connection((host, port), timeout=5) as sock:
-        sock.sendall(packet(REQUEST_ID, AUTH_TYPE, password))
-        response = recv_packet(sock)
-        (response_id,) = struct.unpack("<i", response[:4])
-        if response_id == -1:
-            raise OSError("rcon authentication failed")
-        sock.sendall(packet(REQUEST_ID + 1, COMMAND_TYPE, command))
-        recv_packet(sock)
+from rcon import Rcon
 
 
 def main() -> int:
@@ -53,7 +18,8 @@ def main() -> int:
     deadline = time.time() + 30
     while True:
         try:
-            send_command(host, port, password, command)
+            with Rcon(host, port, password, timeout=30.0) as client:
+                client.command(command)
             print(f"rcon: sent {command!r} to {host}:{port}")
             return 0
         except OSError as exc:

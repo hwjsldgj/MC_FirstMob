@@ -73,7 +73,7 @@ public class Hush implements ModInitializer {
 | 成员 | 签名 | 契约 |
 | --- | --- | --- |
 | 构造函数 | `YaoYongshouEntity(EntityType<? extends PathAwareEntity>, World)` | 由 `EntityType` 工厂调用；创建振动回调与 `EntityGameEventHandler` |
-| 音效入口 | `public static void onPlayerSound(PlayerEntity, SoundEvent)` | 仅服务端；由 `PlayerSoundMixin` 在 `playSound` HEAD 调用 |
+| 音效入口 | `public static void onPlayerSound(PlayerEntity, SoundEvent)` | 仅服务端；由 `PlayerSoundMixin` 在 `playSound` HEAD 调用；客户端、死亡/旁观、`.death` 音效与潜行玩家（`bypassesSteppingEffects`）不进入补充通道（潜行时该玩家整条音效补充关闭，振动主通道不受影响） |
 | 振动接口 | `getVibrationListenerData()` / `getVibrationCallback()` | 半径 20、标签 `GameEventTags.WARDEN_CAN_LISTEN` |
 | 事件注册 | `updateEventHandler(BiConsumer<EntityGameEventHandler<?>, ServerWorld>)` | 不调用收不到 GameEvent |
 
@@ -81,10 +81,10 @@ public class Hush implements ModInitializer {
 
 | 方法 | 契约 |
 | --- | --- |
-| `tick()` | 服务端推进振动；每 tick 计算阶段、护甲、增益、Boss 血条；账本只清确认已死亡玩家，离线/旁观玩家的愤怒（冻结衰减）与挑衅者资格保留；指向离线/旁观/死亡玩家的目标、反击/攻击者、声波目标、`lockTarget`、Boss 声波节拍与寻路仍清掉，返回后按保留状态重新锁定；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat`；额外编排无伤声波计时、冲刺状态/移动/接触与结束、入场清场冷却（见 SPEC §3.5、§5.6、§5.7） |
+| `tick()` | 服务端推进振动；自身死亡/死亡动画期间（`!isAlive()`）提前返回，不再推进阶段、声波或索敌；存活时每 tick 计算阶段、护甲、增益、Boss 血条；账本只清确认已死亡玩家，离线/旁观玩家的愤怒（冻结衰减）与挑衅者资格保留；指向离线/旁观/死亡玩家的当前目标、反击状态、`getAttacker()`、声波目标、`lockTarget`、Boss 声波节拍与寻路仍清掉，返回后按保留状态重新锁定；阶段 1 走听觉/愤怒，阶段 2+ 走 `updateBossCombat`；额外编排无伤声波计时、冲刺状态/移动/接触与结束、入场清场冷却（见 SPEC §3.5、§5.6、§5.7） |
 | `travel(Vec3d)` | 冲刺期间走自定义 `travelDash()`（固定 0.6 格/tick 追踪目标、贴地吸附、清障、接触扫掠），否则 `super.travel` |
-| `setTarget` | 拒绝同类；锁定新目标瞬间在射程内补一发口水（冲刺/无伤声波状态不补枪） |
-| `damage` | 结算成功后刷新脱战计时并把玩家攻击者登记为挑衅者；阶段 1 接管反击，阶段 3/4 记忆攻击者，阶段 2 只登记资格后按最近挑衅者选目标；冲刺中受击不直接结束冲刺（若既有规则换目标则按目标失效结束） |
+| `setTarget` | 拒绝同类；自身已死亡/被移除时只接受清空（非空请求忽略）；目标非存活或已移除时只清空当前目标；锁定新目标瞬间在射程内补一发口水（冲刺/无伤声波状态不补枪） |
+| `damage` | 结算成功后仅当自身仍存活才继续：刷新脱战计时（只统计玩家伤害）并把玩家攻击者登记为挑衅者；阶段 1 接管反击，阶段 3/4 记忆攻击者，阶段 2 只登记资格后按最近挑衅者选目标；冲刺中受击不直接结束冲刺（若既有规则换目标则按目标失效结束） |
 | `shootAt` | `RangedAttackMob` 实现，`ProjectileAttackGoal` 调用；客户端/5 格内不发射；阶段 1 的 17~24 格由声波接管；冲刺或无伤声波期间不发射 |
 | `tryAttack` | 用 `hush:yao_melee` + 阶段穿甲结算；总伤害读取最终 `GENERIC_ATTACK_DAMAGE`（基础 8/10 + 常驻力量 I 3 → 阶段 3/4 实际 11/13）；挥击动画与尘柱按挥击触发；命中后向上顶 0.4；冲刺或无伤声波期间直接返回 false；命中玩家后通知无伤声波状态机重置 60 秒计时 |
 | `interactMob` | 拒绝喂食/驯服/上鞍等交互（返回 `PASS`）；不继承羊驼，因此没有幼年、繁殖、骑乘与箱子，旧存档里的 `Tame`/`Variant` 等标签会被忽略 |
@@ -100,6 +100,7 @@ public class Hush implements ModInitializer {
 | 成员 | 契约 |
 | --- | --- |
 | `updateFormState()` | 按血量进入 Boss 形态、计算阶段、重算护甲/攻击、维护增益、触发阶段 4 事件 |
+| `enterBossForm()` | 进入 Boss 形态：立即结束阶段 1 声波并清空反击（`revengeMode`/`revengeShots`/`revengeDeadline` 与攻击者），设置体型并刷新属性 |
 | `combatPhaseFor(float)` | 委托 `CombatProfile.phaseFor`：非 Boss 恒为 1；Boss 形态 `r≥60%→2`、`r>30%→3`、否则 4 |
 | `updateBossCombat(long)` | 阶段 2+：解析目标、按追停距离走位、按距离选择近战/口水/声波/随机档 |
 | `resolveBossTarget()` | 只在当前在线、存活、非旁观的挑衅者中选目标：阶段 3/4 优先上次攻击者，其次当前/最近挑衅者；阶段 2 选当前/最近挑衅者，超 32 格返回 null；无可用挑衅者返回 null（离线/旁观资格仍保留在账本） |
@@ -122,7 +123,7 @@ public class Hush implements ModInitializer {
 
 #### 调试接口
 
-私有常量 `DEBUG` 默认关闭，排查时用系统属性 `-Dhush.debug=true` 打开；格式 `[Yao#<id>] <事件>`，事件含 `TRIGGER`、`SHOOT`、`SONIC enter/exit`、`SONIC barrage enter/fire/exit`、`BOSS form enter/exit`、`PHASE a -> b hp=...`（阶段变化）、`FORM`、`PHASE4 buff`、`CLEAR boss/phase4 cleared=...` 与 `skipped now=... readyAt=...`、`DASH start/clear/contact hit/end ...`、`MELEE`、`REGEN`、`PROVOKE sound vibration/attack`、`HEARING forget`、`HATE clear invalid ...`。
+私有常量 `DEBUG` 默认关闭，源码读 JVM 系统属性 `hush.debug`（`Boolean.getBoolean`，需真值 `true`）。Gradle 的 `runServer` 用环境变量 `HUSH_DEBUG=1` 或项目属性 `-Phush.debug=true` 打开（两者都只认 `1`/`true`，由 `build.gradle` 注入 `hush.debug=true`）；其他运行方式在 JVM 参数加 `-Dhush.debug=true`。格式 `[Yao#<id>] <事件>`，事件含 `TRIGGER`、`SHOOT`、`SONIC enter/exit`、`SONIC barrage enter/fire/exit`、`BOSS form enter/exit`、`PHASE a -> b hp=...`（阶段变化）、`FORM`、`PHASE4 buff`、`CLEAR boss/phase4 cleared=...` 与 `skipped now=... readyAt=...`、`DASH start/clear/contact hit/end ...`、`MELEE`、`REGEN`、`PROVOKE sound vibration/attack`、`HEARING forget`、`HATE clear invalid ...`。
 
 ### 3.3 `YaoYongshouSpitEntity`
 
@@ -198,8 +199,8 @@ public class Hush implements ModInitializer {
 
 | Mixin 类 | 目标 | 方法 | 注入点 | 作用 |
 | --- | --- | --- | --- | --- |
-| `PlayerSoundMixin` | `PlayerEntity` | `playSound(Lnet/minecraft/sound/SoundEvent;FF)V` | `HEAD` | 采集玩家音效，只补没有 GameEvent 的声音 |
-| `LivingEntityArmorMixin` | `LivingEntity` | `applyArmorToDamage(Lnet/minecraft/entity/damage/DamageSource;F)F` | `ModifyVariable(HEAD)` + `Inject(RETURN)` | 先把穿甲值从护甲计算中扣除，结算后加回 |
+| `PlayerSoundMixin` | `PlayerEntity` | `playSound(Lnet/minecraft/sound/SoundEvent;FF)V` | `HEAD` | 采集玩家音效，只补没有 GameEvent 的声音；潜行时该玩家的音效补充通道整体关闭 |
+| `LivingEntityArmorMixin` | `LivingEntity` | `applyArmorToDamage(Lnet/minecraft/entity/damage/DamageSource;F)F` | `ModifyVariable(HEAD)` + `Inject(RETURN)` | `HEAD` 按原始伤害计算并保存有效穿甲，先从护甲计算中扣除；`RETURN` 把同一份保存值加回，不读取被护甲改写后的 `amount` |
 | `VillageClassroomMixin` | `StructurePoolBasedGenerator$StructurePoolGenerator` | `generatePiece` | `Redirect`：主池 `StructurePool#getElementIndicesInRandomOrder` 调用（`ordinal = 0`） | 每个村庄只判定一次 80%；命中且未建成时把 `hush:classroom` 插到候选首位；确认进入 `children` 后封顶一间 |
 
 配置：
@@ -216,7 +217,7 @@ public class Hush implements ModInitializer {
 
 Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 
-三个 Mixin 都是 `required: true`，注入失败即启动崩溃。`LivingEntityArmorMixin` 是全局注入（目标是 `LivingEntity`，不只本模组实体），与其它修改护甲或包装 `DamageSource` 的模组共存时没有兼容保证。`VillageClassroomMixin` 只重定向原版 `StructurePoolGenerator` 抽取主池候选的调用，不覆盖原版房屋池 JSON；`ordinal = 0` 依赖 1.21.1 的调用顺序，升级游戏版本时要重新核对。
+三个 Mixin 都是 `required: true`：仅在游戏版本受支持且 Mixin 加载后注入失败时抛 `InvalidMixinException`；未验证的游戏版本由 `fabric.mod.json` 元数据先拒载。`LivingEntityArmorMixin` 是全局注入（目标是 `LivingEntity`，不只本模组实体），与其它修改护甲或包装 `DamageSource` 的模组共存时没有兼容保证。`VillageClassroomMixin` 只重定向原版 `StructurePoolGenerator` 抽取主池候选的调用，不覆盖原版房屋池 JSON；`ordinal = 0` 依赖 1.21.1 的调用顺序，升级游戏版本时要重新核对。
 
 ## 4. 资源与数据契约
 
@@ -274,7 +275,7 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 | **内部** | 私有字段与常量、Goal 组合、日志文案、`DEBUG` | 可自由改动 |
 
 - 仅支持 Minecraft 1.21.1；升级游戏版本需重新核对 `PathAwareEntity`、`RangedAttackMob`、`ProjectileAttackGoal`、`LivingEntity#applyArmorToDamage` 的签名。
-- `fabric.mod.json` 的版本区间已收紧到验证范围：`minecraft: >=1.21.1 <1.21.2`，`fabric-api` 只有下界；未验证版本会在加载期被拒。对外不要宣称兼容 1.21.2+。
+- `fabric.mod.json` 的版本区间已收紧到验证范围：`minecraft: >=1.21.1 <1.21.2`，`fabric-api` 只有下界；未验证版本由元数据先拒载，`required: true` 不是版本兼容性的依据。对外不要宣称兼容 1.21.2+。
 - 客户端资源是隐式依赖：僵尸贴图、`EntityModelLayers.ZOMBIE`、`minecraft:entity.llama.*` / `warden.*` 音效事件全部由原版提供，改名或改路径即失效。
 - 不提供配置文件与网络包；行为由编译期常量决定。
 
@@ -297,7 +298,7 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 
 ### 6.3 部分穿甲
 
-只传 `YaoArmorPiercingDamageSource`，不要拆成两次 `damage()`：同一 tick 的第二次伤害会触发无敌帧而被吞掉。
+只传 `YaoArmorPiercingDamageSource`，不要拆成两次 `damage()`：同一 tick 的第二次伤害会触发无敌帧而被吞掉。有效穿甲由纯逻辑 `ArmorPiercing.effective/armorSubject/restore` 计算，必须用护甲结算前的原始总伤害封顶，并在 `RETURN` 加回同一份值。
 
 ### 6.4 替换教室模板
 
@@ -318,5 +319,5 @@ Loom 1.15 在 `remapJar` 阶段重映射方法名，**不需要 refmap**。
 | 刷怪蛋有厚度/重影 | 模型是否误加 `item/generated` parent |
 | 阶段不变化 | `updateFormState` 是否每 tick 执行；最大生命是否被其他模组覆盖（基值应为 100） |
 | 教室不出现或出现多间 | 启动日志是否有 `InvalidMixinException`；`VillageClassroomMixin` 的目标是否为 `StructurePoolBasedGenerator$StructurePoolGenerator#generatePiece`；是否只走了普通平原村庄 `houses` 主池；单测 `ClassroomPolicyTest` 是否通过 |
-| 想看教室判定过程 | 用 `-Dhush.debug=true` 启动后看 `[Classroom] village roll=<0..99> -> generate/skip`、`offering classroom as first candidate`、`classroom accepted; no more offers for this village`；同一村庄的 `accepted` 至多一次 |
+| 想看教室判定过程 | 打开调试开关后看 `[Classroom] village roll=<0..99> -> generate/skip`、`offering classroom as first candidate`、`classroom accepted; no more offers for this village`（`runServer` 用 `HUSH_DEBUG=1` 或 `-Phush.debug=true`，其他运行方式加 JVM 参数 `-Dhush.debug=true`）；同一村庄的 `accepted` 至多一次 |
 | 教室有房子但没有姚永寿 | `data/hush/structure/classroom.nbt` 的 `entities` 是否含 `hush:yao_yongshou` 与 `CustomName`；`/place template hush:classroom` 手工验证 |

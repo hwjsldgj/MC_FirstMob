@@ -183,48 +183,79 @@ class Smoke:
         self.check("legacy llama NBT ignored", ok, out)
         self.command("kill @e[tag=hush_legacy]")
 
+    def gaze_tag(self) -> str:
+        """取日志里最后一次出现的 [Yao#id]，用于把断言锁定到被测实体。"""
+        matches = re.findall(r"\[Yao#(\d+)\]", self.log_since(0))
+        return f"[Yao#{matches[-1]}] " if matches else ""
+
+    def wait_log_quiet(self, quiet: float = 2.0, timeout: float = 12.0, needle: str = "GAZE freeze") -> bool:
+        """等到日志里连续 quiet 秒没有 needle；超时返回 False（真回归时仍会失败）。"""
+        deadline = time.time() + timeout
+        last_hit = time.time()
+        offset = self.log_size()
+        while time.time() < deadline:
+            time.sleep(0.5)
+            chunk = self.log_since(offset)
+            offset = self.log_size()
+            if needle in chunk:
+                last_hit = time.time()
+            elif time.time() - last_hit >= quiet:
+                return True
+        return False
+
+    def wait_log_contains(self, needle: str, timeout: float = 12.0) -> bool:
+        """轮询日志直到出现 needle；超时返回 False。"""
+        deadline = time.time() + timeout
+        offset = self.log_size()
+        while time.time() < deadline:
+            if needle in self.log_since(offset):
+                return True
+            time.sleep(0.5)
+        return False
+
     def scenario_freeze(self) -> None:
         """注视判定要有可观测证据：冻结时打 `GAZE freeze`，背对时不打。
 
         只测位移不够——空闲的怪本来就常常站着不动，注视判定坏成 false 也能骗过断言。
         """
-        offset = self.log_size()
         self.command(f"player {PLAYER} look at 0.5 {SURFACE_Y + 1.5} 0.5")
-        time.sleep(3)
-        self.check("gaze freeze (watched: branch entered)", "GAZE freeze" in self.log_since(offset),
-                   "GAZE freeze logged")
+        entered = self.wait_log_contains("GAZE freeze", timeout=10)
+        self.check("gaze freeze (watched: branch entered)", entered, "GAZE freeze logged")
         watched = self.moved_for(4)
         self.check("gaze freeze (no back-off)", watched < 0.5, f"moved {watched:.2f} blocks in 4s")
 
+        needle = f"{self.gaze_tag()}GAZE freeze"
+
+        self.command(f"tp {ENTITY} 0.5 {SURFACE_Y + 1} 0.5")
         self.command(f"player {PLAYER} look at 0.5 {SURFACE_Y + 1.5} 40.5")
-        # 旋转生效 + 节流残线落地（日志最多每秒一条，转身那一瞬可能还有 1~2 条）
-        time.sleep(3)
+        # 旋转生效 + 节流残线落地：等日志真正安静，再量一段窗口
+        settled = self.wait_log_quiet(needle=needle)
         offset = self.log_size()
-        time.sleep(4)
+        time.sleep(3)
         self.check("gaze control (unwatched: branch skipped)",
-                   "GAZE freeze" not in self.log_since(offset), "no GAZE freeze while looking away")
+                   settled and needle not in self.log_since(offset),
+                   "no GAZE freeze while looking away" if settled else "GAZE freeze persists after look-away")
 
         # 遮挡：墙后注视不算（SPEC §4.5）；拆墙后要恢复
-        self.command("fill -1 -60 5 2 -55 5 stone")
+        self.command("fill -3 -60 5 4 -52 5 stone")
         self.command(f"player {PLAYER} look at 0.5 {SURFACE_Y + 1.5} 0.5")
-        time.sleep(3)
+        settled = self.wait_log_quiet(needle=needle)
         offset = self.log_size()
         time.sleep(3)
         self.check("gaze occlusion (wall blocks sight)",
-                   "GAZE freeze" not in self.log_since(offset), "no GAZE freeze through a wall")
+                   settled and needle not in self.log_since(offset),
+                   "no GAZE freeze through a wall" if settled else "GAZE freeze persists behind wall")
 
-        self.command("fill -1 -60 5 2 -55 5 air")
+        self.command("fill -3 -60 5 4 -52 5 air")
         pos = self.entity_pos()
         if pos is None:
             self.check("gaze occlusion (wall removed: freeze resumes)", False,
                        "entity position unreadable")
         else:
             self.command(f"player {PLAYER} look at {pos[0]:.1f} {pos[1] + 1.4:.2f} {pos[2]:.1f}")
-            time.sleep(3)
-            offset = self.log_size()
-            time.sleep(3)
-            self.check("gaze occlusion (wall removed: freeze resumes)",
-                       "GAZE freeze" in self.log_since(offset), "GAZE freeze resumes after wall removed")
+            resumed = self.wait_log_contains(needle, timeout=12)
+            self.check("gaze occlusion (wall removed: freeze resumes)", resumed,
+                       "GAZE freeze resumes after wall removed")
 
     def moved_for(self, seconds: float) -> float:
         before = self.entity_pos()
@@ -333,7 +364,11 @@ class Smoke:
         return "has the following" in out
 
     def scenario_out_of_combat(self) -> None:
-        self.wait_for("out-of-combat regeneration", lambda: self.has_effect("minecraft:regeneration"), timeout=60)
+        # 此时阶段 4 的限时再生 II 仍可能存在；先只清掉它，随后出现的再生 I、无限时长
+        # 只能由脱战回血机制添加，避免旧断言被阶段 4 增益假阳性满足。
+        self.command(f"effect clear {ENTITY} minecraft:regeneration")
+        self.wait_for("out-of-combat regeneration I (infinite, level 0)",
+                      lambda: self.effect_info("regeneration") == (0, -1), timeout=60)
 
     # ---------------------------------------------------------------- 报告
 
