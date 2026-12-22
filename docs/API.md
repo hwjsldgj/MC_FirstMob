@@ -143,8 +143,7 @@ public class Hush implements ModInitializer {
 | 成员 | 契约 |
 | --- | --- |
 | 构造函数 | `(RegistryEntry<DamageType>, Entity source, Entity attacker, float piercing)` |
-| `getPiercing()` | 本发伤害中不参与护甲减伤的点数；由护甲 Mixin 读取 |
-| `captureArmorInput(float)` / `capturedArmorInput(float fallback)` | `LivingEntityArmorMixin` 在 `applyArmorToDamage` HEAD 记录入场原始伤害，RETURN 按原始伤害封顶再加回穿甲；否则穿甲大于剩余伤害时会被截短（18 点中 10 穿甲会变成 16）。每次伤害源只结算一个目标 |
+| `getPiercing()` | 本次伤害中不参与护甲减伤的点数；由护甲 Mixin 读取 |
 
 ### 3.5 注册类
 

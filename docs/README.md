@@ -12,7 +12,7 @@
 | [COUPLING](COUPLING.md) | 原版依赖盘点：逐项必要性判断、解除方案、仍需保留的理由、升级风险 | 维护者 / 升级前评估 |
 | [ARCHITECTURE](ARCHITECTURE.md) | 架构与拆分：包职责、依赖方向、状态所有权、演进阶段、测试分层 | 开发者 / 迭代排期 |
 | [BREAKING](BREAKING.md) | 破坏性变更与兼容记录：影响面、迁移方式 | 所有使用者 |
-| [PITFALLS](PITFALLS.md) | SPEC §9 的展开：按主题的约束、原因、踩坑与稳定编号（`P1-01`…`P7-05`） | 开发者 / 维护者 |
+| [PITFALLS](PITFALLS.md) | SPEC §9 的展开：按主题的约束、原因、踩坑与稳定编号（`P1-01`…`P8-10`） | 开发者 / 维护者 |
 | [DEV-ENV](DEV-ENV.md) | 开发环境：JDK/缓存/镜像、两套游戏目录、冒烟复现、`gh` 与 CI、发版、故障排查 | 协作者 / 换机排障 |
 | [AGENTS](../AGENTS.md) | 工程入口：事实来源索引、项目速览、常用命令、代码结构、硬约束索引、提交自检 | 协作者 / AI |
 | [agents/WORKFLOW](agents/WORKFLOW.md) | 协作铁律、提问边界、范围控制、提交前五项自检、改动顺序 | 协作者 / AI |

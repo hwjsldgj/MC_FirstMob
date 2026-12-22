@@ -16,7 +16,7 @@
 | 要查什么 | 读哪里 |
 | --- | --- |
 | 行为、数值、生成、验收用例 | [SPEC](docs/SPEC.md)：§3 阶段与形态、§4 听觉、§5 攻击、§6 数值总表、§8 资源契约、§9 不变量、§10 验收、§11 已知限制、§12 村庄教室 |
-| 红线的原因、踩过的坑、稳定编号 | [PITFALLS](docs/PITFALLS.md)：`P1-01`…`P7-05`，覆盖 SPEC §9 的约束并补充实现里的坑 |
+| 红线的原因、踩过的坑、稳定编号 | [PITFALLS](docs/PITFALLS.md)：`P1-01`…`P8-10`，覆盖 SPEC §9 的约束并补充实现里的坑 |
 | 注册 ID、Java 成员、Mixin、资源契约、稳定度 | [API](docs/API.md)：§2 ID、§3 接口、§4 资源、§5 兼容、§6 扩展、§7 排障 |
 | 包职责、依赖方向、状态所有权、拆分阶段 | [ARCHITECTURE](docs/ARCHITECTURE.md) |
 | 原版依赖的取舍、升级风险、破坏性变更与迁移 | [COUPLING](docs/COUPLING.md) · [BREAKING](docs/BREAKING.md) |
@@ -75,7 +75,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 | 索敌与反击 | P1-01～09 | `targetSelector` 恒空、反击只由 `damage()` 计数；同类永不接受；阶段 2+ 只从挑衅者中索敌，不回退 `nearestPlayer()`；自身或目标失效时只许清空 | 1、2、5、22 |
 | 攻击档位与伤害 | P2-01～10 | ≤5 格不生成口水；口水/近战 `scaling: never`；部分穿甲只用 `YaoArmorPiercingDamageSource`，不得拆两次 `damage()` | 3、4、6、9、10 |
 | 阶段、属性与增益 | P3-01～09 | 护甲 5/10/15/20 每 tick 按档重算并比较 `getBaseValue()`；近战读最终 `GENERIC_ATTACK_DAMAGE`；600 tick 退回、1200 tick 冷却、200 tick 脱战回血不可改 | 11～13、18 |
-| 听觉与挑衅者 | P4-01～11 | 单一愤怒入口（振动为主、音效仅补缺失）；`clearHearing()` 不得清 `provokers`；离线/旁观保留、死亡即清、不写 NBT | 14～17、21～23 |
+| 听觉与挑衅者 | P4-01～11 | 单一愤怒入口（振动为主、音效仅补缺失）；`clearHearing()` 不得清 `provokers`；离线/旁观保留、死亡即清、不写 NBT | 14～17、21～22 |
 | 注视、跟随与传送 | P5-01～04 | 每 5 tick 用 `RaycastContext.ShapeType.COLLIDER` 采样遮挡；冒烟世界必须 `level-type=minecraft:flat`；3×3 足迹不出世界边界 | — |
 | 表现、资源与元数据 | P6-01～07 | 音效事件用 `{"type": "event"}` 转发；刷怪蛋模型不能写 `item/generated`；版本区间 `>=1.21.1 <1.21.2` | 8 |
 | 村庄教室 | P7-01～05 | 每村只掷一次概率；确认教室进入 `children` 后才 `markBuilt`；每村最多一间，不覆盖原版池文件 | 19、20 |
