@@ -82,6 +82,13 @@ public final class DashState {
 		this.clearSamples();
 	}
 
+	/**
+	 * 目标切换时清空 200 tick 滑动窗口，但保留冲刺状态；用于重新计算新目标的 10 秒停滞。
+	 */
+	public void resetStuckWindow() {
+		this.clearSamples();
+	}
+
 	private void clearSamples() {
 		this.samples = 0;
 		this.nextWrite = 0;

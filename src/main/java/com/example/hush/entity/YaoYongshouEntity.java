@@ -243,6 +243,8 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	private final ClearCooldown clearCooldown = new ClearCooldown();
 	/** 本次冲刺锁定的玩家 UUID；目标变化/失效即结束。 */
 	private UUID dashTarget;
+	/** 停滞窗口当前对应的追踪目标；换目标时清空窗口，避免沿用旧目标的样本。 */
+	private UUID dashChaseTarget;
 	/** 本次冲刺挂上的抗性提升 IV 是否由本机制持有，结束时只移除它。 */
 	private boolean dashResistanceApplied;
 	/** 本 tick 的移动扫掠是否碰到了当前冲刺目标（travel 内写入，tick 末尾结束冲刺）。 */
@@ -1127,6 +1129,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.sonicBarrage.reset();
 		this.dashState.endDash();
 		this.dashTarget = null;
+		this.dashChaseTarget = null;
 		this.dashTouchedTarget = false;
 		this.dashResistanceApplied = false;
 		if (!this.getWorld().isClient()) {
@@ -1798,6 +1801,12 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			return;
 		}
 		PlayerEntity target = this.currentPlayerTarget();
+		UUID targetId = target == null ? null : target.getUuid();
+		if (this.dashChaseTarget == null ? targetId != null : !this.dashChaseTarget.equals(targetId)) {
+			// 目标切换不能让旧目标的停滞样本参与新目标的 10 秒判断
+			this.dashState.resetStuckWindow();
+			this.dashChaseTarget = targetId;
+		}
 		boolean chasing = !this.isSonicBarrageActive() && target != null && this.isActivelyChasing(target);
 		if (this.dashState.tickChase(chasing, this.getX(), this.getZ())) {
 			this.beginDash(target, now);
@@ -1859,6 +1868,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		boolean wasDashing = this.dashState.isDashing();
 		this.dashState.endDash();
 		this.dashTarget = null;
+		this.dashChaseTarget = null;
 		this.dashTouchedTarget = false;
 		if (this.dashResistanceApplied) {
 			StatusEffectInstance current = this.getStatusEffect(StatusEffects.RESISTANCE);

@@ -23,7 +23,7 @@
 
 ## 3. 测试
 
-- 新增或修改纯逻辑类必须补 JUnit；总数不得减少（当前 79 条 / 12 个类，逐类分布见 [DEV-ENV §4](../DEV-ENV.md#4-常用命令)）。
+- 新增或修改纯逻辑类必须补 JUnit；总数不得减少（当前 80 条 / 12 个类，逐类分布见 [DEV-ENV §4](../DEV-ENV.md#4-常用命令)）。
 - 分布与运行命令只在 [DEV-ENV §4](../DEV-ENV.md#4-常用命令) 维护，不在此重复。
 - 覆盖边界与缺口见 [ARCHITECTURE §6](../ARCHITECTURE.md#6-测试覆盖与边界)；Minecraft 类型、Mixin 实际结算、真实传送与 Jigsaw 放置不在单测范围，按 [VERIFY](VERIFY.md) 验收。
 - 数值变更要能指出 SPEC 章节与验收编号（A1～A39、G1～G7），不能只改断言迎合实现。

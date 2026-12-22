@@ -81,6 +81,16 @@ class DashStateTest {
 	}
 
 	@Test
+	void resetStuckWindowRestartsTenSecondWindow() {
+		DashState state = new DashState();
+		assertFalse(runStationary(state, 150));
+		state.resetStuckWindow();
+		assertFalse(runStationary(state, DashState.STUCK_WINDOW_TICKS));
+		assertFalse(state.isDashing(), "清空窗口后必须重新采满 200 tick 间隔");
+		assertTrue(state.tickChase(true, 0.0D, 0.0D));
+	}
+
+	@Test
 	void dashTicksCountAndEndResetsEverything() {
 		DashState state = new DashState();
 		assertEquals(0, state.tickDash(), "未冲刺时 tickDash 不加");

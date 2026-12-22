@@ -44,7 +44,7 @@ $env:JAVA_HOME='D:\pcl\jdk-21'
 $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 .\gradlew.bat build       # 编译 + 单测；不校验 JSON/语言键（CI 独立步骤）
-.\gradlew.bat test        # 纯逻辑单测 79 条，不进游戏
+.\gradlew.bat test        # 纯逻辑单测 80 条，不进游戏
 .\gradlew.bat runClient   # 开发客户端，日志 run/logs/latest.log
 ```
 
@@ -83,7 +83,7 @@ $env:GRADLE_USER_HOME='D:\pcl\gradle_cache'
 
 ## 6. 提交前自检
 
-五项全过才提交，细则见 [WORKFLOW](docs/agents/WORKFLOW.md)：① `build` 通过且单测未减少（当前 79 条）；② `git status` 只含本次任务的文件；③ 已补 `changelog.d/` 片段（不读、不改 `CHANGELOG.md`）；④ PR 正文写了「没验证什么」；⑤ 新增或编辑后的 PR 描述末尾有官方 DSH 徽章。
+五项全过才提交，细则见 [WORKFLOW](docs/agents/WORKFLOW.md)：① `build` 通过且单测未减少（当前 80 条）；② `git status` 只含本次任务的文件；③ 已补 `changelog.d/` 片段（不读、不改 `CHANGELOG.md`）；④ PR 正文写了「没验证什么」；⑤ 新增或编辑后的 PR 描述末尾有官方 DSH 徽章。
 
 ## 7. 验证与提交
 

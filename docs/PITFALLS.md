@@ -87,7 +87,7 @@
 - **P8-03** 入场清场只在 `enterBossForm()`（5×5×5）与 Boss 形态内阶段首次进入 4（7×7×7）时触发；阶段 1 愤怒 100 不清。两种清场各有独立 `900 tick` 冷却，只由对应清场触发时重置；不要与阶段 4 增益的 `1200 tick` 冷却混用。低血量直接进入 Boss 时先 5³ 后 7³、各自判冷却；回血离开阶段 4 后再进入只要冷却已过可再清。验收 C1–C4。
 - **P8-04** 清场中心相对支撑块 `S`（碰撞箱底面正下方的方块）：5³ 中心 `S+(0,3,0)`、dy=1..5、dx/dz=±2；7³ 中心 `S+(0,4,0)`、dy=1..7、dx/dz=±3；都不含支撑块本身。不要写成以实体坐标 `BlockPos.ofFloored(x,y,z)` 为基准（会整体偏一格）。验收 C1–C3。
 - **P8-05** 清场只把硬度 ≥0、非空气、不含流体的方块写为空气；不可破坏方块（硬度 <0）、水/岩浆/含水方块保留，实体不受影响，容器内容物也不得掉落。带方块实体的方块必须先用 `world.removeBlockEntity(pos)` 丢弃方块实体本身，再 `setBlockState(..., Block.NOTIFY_ALL | Block.SKIP_DROPS)`：只写 `SKIP_DROPS` 时箱子等原版 `onStateReplaced` 仍会散落内容物（实测掉出钻石）。验收 C5。
-- **P8-06** 冲刺触发只认“当前目标是在线存活非旁观玩家且在主动追击”：非 Boss 距离 >5 格，Boss 距离 >追停距离；无伤声波站定不算追击。`DashState` 用 200 tick 滑动窗口比较当前与 200 tick 前的水平位置，位移 `<0.1` 格才触发；任一 tick 不追击就清空窗口，冲刺结束也重置窗口。验收 D1。
+- **P8-06** 冲刺触发只认“当前目标是在线存活非旁观玩家且在主动追击”：非 Boss 距离 >5 格，Boss 距离 >追停距离；无伤声波站定不算追击。`DashState` 用 200 tick 滑动窗口比较当前与 200 tick 前的水平位置，位移 `<0.1` 格才触发；任一 tick 不追击或当前目标 UUID 变化就清空窗口，冲刺结束也重置窗口。验收 D1。
 - **P8-07** 冲刺增益：速度 V = `DASH_SPEED_AMPLIFIER = 4`、抗性提升 IV = `DASH_RESISTANCE_AMPLIFIER = 3`，均无限时长到冲刺结束；结束立即移除冲刺抗性并恢复 Boss 常驻抗性 I / 正常速度等级。读档不能残留冲刺增益；这些状态不写 NBT。验收 D2/D5。
 - **P8-08** 冲刺必须禁用一切攻击：`CloseMeleeGoal`/`LockAwareProjectileAttackGoal`/`IdleWanderGoal` 不启动不继续，`tryAttack`/`tryShootAt`/`fireSonicBoom`/`setTarget` 补枪与常规战斗决策全部让路，开始时打断蓄力且不发射。接触伤害是冲刺自身效果，不受“禁攻”影响。验收 D2/D3。
 - **P8-09** 冲刺接触判定用本 tick 实际移动扫掠碰撞箱（外扩 0.05）对所有存活非旁观玩家；每人每次相交单次 `player.damage(new YaoArmorPiercingDamageSource(yao_dash, this, this, 10), 18)`，由 Mixin 拆 10 穿甲/8 常规，不能拆两次 `damage()`；不设冲刺专属冷却，靠原版无敌帧。只有 `damage()` 返回 true 才重置无伤声波计时；目标接触必须结束冲刺。验收 D3/D4。
