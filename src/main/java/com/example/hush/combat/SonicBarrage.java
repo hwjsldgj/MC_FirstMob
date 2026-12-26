@@ -18,6 +18,10 @@ public final class SonicBarrage {
 	public static final int ESCALATION_TICKS = 1000;
 	/** 升级后连续 3 发声波未造成实际伤害，触发处决。 */
 	public static final int EXECUTION_SHOTS = 3;
+	/** 各阶段激活阈值（tick）：阶段 1 60 秒、阶段 2 50 秒、阶段 3 40 秒、阶段 4 30 秒。 */
+	private static final int[] ACTIVATION_TICKS_BY_PHASE = { 1200, 1200, 1000, 800, 600 };
+	/** 各阶段升级阈值（tick）：阶段 1 50 秒、阶段 2 40 秒、阶段 3 30 秒、阶段 4 20 秒。 */
+	private static final int[] ESCALATION_TICKS_BY_PHASE = { 1000, 1000, 800, 600, 400 };
 
 	private UUID target;
 	private int noDamageTicks;
@@ -28,6 +32,22 @@ public final class SonicBarrage {
 	private boolean executionPending;
 	private int hits;
 	private boolean active;
+	private int activationPhase = 1;
+	private int escalationPhase = 1;
+
+	/** 阶段 1~4 的激活阈值（tick）。 */
+	public static int activationTicks(int phase) {
+		return ACTIVATION_TICKS_BY_PHASE[phaseIndex(phase)];
+	}
+
+	/** 阶段 1~4 的升级阈值（tick）。 */
+	public static int escalationTicks(int phase) {
+		return ESCALATION_TICKS_BY_PHASE[phaseIndex(phase)];
+	}
+
+	private static int phaseIndex(int phase) {
+		return Math.max(1, Math.min(4, phase));
+	}
 
 	/**
 	 * 同步当前攻击目标。目标 UUID 变化（含变成 null）会整体清零：计时、命中次数、升级与处决状态。
@@ -50,26 +70,45 @@ public final class SonicBarrage {
 	 * 满 {@link #ESCALATION_TICKS} 进入升级阶段。返回本 tick 结束时是否处于无伤声波状态。
 	 */
 	public boolean advance() {
+		return this.advance(1);
+	}
+
+	/**
+	 * 按阶段推进；激活计时与升级计时分别使用各自计时开始时的阶段阈值。
+	 * 阶段在计时开始后变化不会改变本次阈值。
+	 */
+	public boolean advance(int phase) {
+		int p = phaseIndex(phase);
 		if (this.target == null) {
 			return false;
 		}
 		if (this.active) {
-			if (this.activeTicks < ESCALATION_TICKS) {
+			if (this.activeTicks == 0 && this.noDamageTicks == 0) {
+				this.escalationPhase = p;
+			}
+			int escalationThreshold = escalationTicks(this.escalationPhase);
+			if (this.activeTicks < escalationThreshold) {
 				this.activeTicks++;
 			}
-			if (!this.escalated && this.activeTicks >= ESCALATION_TICKS) {
+			if (!this.escalated && this.activeTicks >= escalationThreshold) {
 				this.escalated = true;
 				this.damageMultiplier = 2.0F;
 			}
 			return true;
 		}
-		if (this.noDamageTicks < NO_DAMAGE_TICKS) {
+		if (this.noDamageTicks == 0) {
+			this.activationPhase = p;
+		}
+		int activationThreshold = activationTicks(this.activationPhase);
+		if (this.noDamageTicks < activationThreshold) {
 			this.noDamageTicks++;
 		}
-		if (this.noDamageTicks >= NO_DAMAGE_TICKS) {
+		if (this.noDamageTicks >= activationThreshold) {
 			this.active = true;
 			this.hits = 0;
+			this.activeTicks = 0;
 			this.resetEscalation();
+			this.escalationPhase = p;
 		}
 		return this.active;
 	}

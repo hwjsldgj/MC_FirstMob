@@ -1415,6 +1415,12 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		}
 	}
 
+	/** 主动放弃当前锁定的玩家：清空目标，并立即清空无伤声波计时与状态。 */
+	private void abandonLockedTarget() {
+		this.setTarget(null);
+		this.sonicBarrage.reset();
+	}
+
 	/** 清掉指向一个当前不可攻击玩家的全部实体级引用；账本另由调用方决定是否保留。 */
 	private void dropInvalidTarget(PlayerEntity player) {
 		boolean wasRevenge = this.revengeMode;
@@ -1472,7 +1478,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 				this.stopSonicMode();
 			}
 			if (!this.revengeMode) {
-				this.setTarget(null);
+				this.abandonLockedTarget();
 			}
 			return;
 		}
@@ -1498,7 +1504,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			}
 		} else {
 			if (!this.revengeMode) {
-				this.setTarget(null);
+				this.abandonLockedTarget();
 			}
 		}
 	}
@@ -1697,8 +1703,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			this.revengeMode = false;
 			this.revengeShots = 0;
 			this.setAttacker(null);
-			this.setTarget(null);
-			this.sonicBarrage.observe(null);
+			this.abandonLockedTarget();
 		}
 		this.updateAngerBehavior(now);
 		// 目标可能刚被愤怒/反击选定或清空：同步给无伤声波状态机，换目标即清零计时与计数
@@ -1711,8 +1716,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		if (chaseTarget instanceof PlayerEntity player
 				&& this.squaredDistanceTo(player) > MAX_CHASE_RANGE_SQUARED) {
 			// 阶段 1 目标跑出 24 格就放弃（无伤声波状态已在上方提前返回，不受此限制）
-			this.setTarget(null);
-			this.sonicBarrage.observe(null);
+			this.abandonLockedTarget();
 		}
 		this.updateIdleFollow(now);
 	}
@@ -1741,7 +1745,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		this.sonicBarrage.observe(target == null ? null : target.getUuid());
 		boolean wasActive = this.sonicBarrage.isActive();
 		boolean wasEscalated = this.sonicBarrage.isEscalated();
-		boolean active = this.sonicBarrage.advance();
+		boolean active = this.sonicBarrage.advance(this.phase);
 		if (active && !wasActive) {
 			this.sonicCycle.setIntervalTicks(SonicCycle.INTERVAL_TICKS);
 			this.bossSonicCycle.setIntervalTicks(SonicCycle.INTERVAL_TICKS);
@@ -2091,9 +2095,14 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	private void updateSonicMode(long now) {
 		// 直接按 UUID 找锁定目标：中途被别的怪抢仇恨也不会退出声波模式
 		PlayerEntity player = this.sonicTarget == null ? null : this.getWorld().getPlayerByUuid(this.sonicTarget);
-		if (player == null || !player.isAlive() || this.squaredDistanceTo(player) > MAX_CHASE_RANGE_SQUARED) {
+		if (player == null || !player.isAlive()) {
 			this.stopSonicMode();
 			this.setTarget(null);
+			return;
+		}
+		if (this.squaredDistanceTo(player) > MAX_CHASE_RANGE_SQUARED) {
+			this.stopSonicMode();
+			this.abandonLockedTarget();
 			return;
 		}
 		if (this.getAnger(player) < ANGER_ANGRY_EXIT) {
@@ -2377,7 +2386,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			this.revengeMode = false;
 			// 连"上次攻击者"一起忘掉，避免任何原版逻辑把它重新锁回来
 			this.setAttacker(null);
-			this.setTarget(null);
+			this.abandonLockedTarget();
 		}
 	}
 
