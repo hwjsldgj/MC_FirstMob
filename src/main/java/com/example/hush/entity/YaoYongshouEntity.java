@@ -57,6 +57,7 @@ import net.minecraft.registry.tag.TagKey;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
@@ -136,6 +137,9 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 	/** 冲刺接触伤害类型：data/hush/damage_type/yao_dash.json（scaling: never）。 */
 	public static final RegistryKey<DamageType> DASH_DAMAGE_TYPE =
 			RegistryKey.of(RegistryKeys.DAMAGE_TYPE, Hush.id("yao_dash"));
+	/** 处决声波伤害类型：data/hush/damage_type/yao_judgment.json（scaling: never）。 */
+	public static final RegistryKey<DamageType> JUDGMENT_DAMAGE_TYPE =
+			RegistryKey.of(RegistryKeys.DAMAGE_TYPE, Hush.id("yao_judgment"));
 	/** 冲刺移动：固定 12 格/秒 = 0.6 格/tick，6 个子步追踪目标并向下贴地吸附合计 0.75 格/tick。 */
 	private static final double DASH_SPEED_PER_TICK = 0.6D;
 	private static final int DASH_SUBSTEPS = 6;
@@ -1736,10 +1740,20 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		PlayerEntity target = this.currentPlayerTarget();
 		this.sonicBarrage.observe(target == null ? null : target.getUuid());
 		boolean wasActive = this.sonicBarrage.isActive();
+		boolean wasEscalated = this.sonicBarrage.isEscalated();
 		boolean active = this.sonicBarrage.advance();
 		if (active && !wasActive) {
+			this.sonicCycle.setIntervalTicks(SonicCycle.INTERVAL_TICKS);
+			this.bossSonicCycle.setIntervalTicks(SonicCycle.INTERVAL_TICKS);
 			debug("SONIC barrage enter target={} ticks={}",
 					target == null ? "-" : target.getName().getString(), this.sonicBarrage.noDamageTicks());
+		}
+		if (active && !wasEscalated && this.sonicBarrage.isEscalated()) {
+			int halfInterval = SonicCycle.INTERVAL_TICKS / 2;
+			this.sonicCycle.setIntervalTicks(halfInterval);
+			this.bossSonicCycle.setIntervalTicks(halfInterval);
+			debug("SONIC barrage escalate target={} multiplier={}",
+					target == null ? "-" : target.getName().getString(), this.sonicBarrage.damageMultiplier());
 		}
 	}
 
@@ -1757,10 +1771,27 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 		}
 		this.faceTarget(target);
 		if (cycle.tick()) {
-			boolean hit = this.fireSonicBoom(target, this.sonicDamage());
-			debug("SONIC barrage fire dist={} phase={} hit={} active={} hits={}",
+			if (this.sonicBarrage.isExecutionPending()) {
+				this.fireJudgment(target);
+				this.sonicBarrage.completeExecution();
+				debug("SONIC barrage execute target={}", target.getName().getString());
+				return;
+			}
+			float damage = this.sonicDamage() * this.sonicBarrage.damageMultiplier();
+			boolean hit = this.fireSonicBoom(target, damage);
+			if (!hit) {
+				boolean pendingBefore = this.sonicBarrage.isExecutionPending();
+				this.sonicBarrage.onSonicMiss();
+				if (!pendingBefore && this.sonicBarrage.isExecutionPending()) {
+					// 占位音效：暂无专属“姚永寿：愤怒”，先用原版监守者咆哮
+					this.playSound(SoundEvents.ENTITY_WARDEN_ROAR, 3.0F, 1.0F);
+					debug("SONIC barrage anger target={} shots={}", target.getName().getString(),
+							this.sonicBarrage.noDamageShots());
+				}
+			}
+			debug("SONIC barrage fire dist={} phase={} hit={} active={} hits={} mult={}",
 					(int) Math.sqrt(this.squaredDistanceTo(target)), this.phase, hit,
-					this.sonicBarrage.isActive(), this.sonicBarrage.hits());
+					this.sonicBarrage.isActive(), this.sonicBarrage.hits(), this.sonicBarrage.damageMultiplier());
 		}
 	}
 
@@ -2090,6 +2121,10 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 
 	/** 原版监守者声波：胸口的粒子束 + 按阶段伤害（全额无视护甲）+ 击退，只结算给锁定目标。 */
 	private boolean fireSonicBoom(PlayerEntity target, float damage) {
+		return this.fireSonicBoom(target, damage, this.getWorld().getDamageSources().sonicBoom(this));
+	}
+
+	private boolean fireSonicBoom(PlayerEntity target, float damage, DamageSource source) {
 		World world = this.getWorld();
 		if (world.isClient() || this.isDashing()) {
 			return false;
@@ -2106,7 +2141,7 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			}
 		}
 		this.playSound(ModSounds.SONIC_BOOM, 3.0F, 1.0F);
-		boolean hit = target.damage(world.getDamageSources().sonicBoom(this), damage);
+		boolean hit = target.damage(source, damage);
 		if (hit) {
 			double resistance = 1.0D - target.getAttributeValue(EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE);
 			double horizontal = 2.5D * resistance;
@@ -2117,6 +2152,20 @@ public class YaoYongshouEntity extends PathAwareEntity implements Vibrations, Ra
 			this.onDealtDamageToPlayer(target, true);
 		}
 		return hit;
+	}
+
+	/** 处决声波：以最高的自定义伤害源命中锁定目标，确保非生存/冒险玩家也被击杀。 */
+	private void fireJudgment(PlayerEntity target) {
+		if (!(this.getWorld() instanceof ServerWorld serverWorld)) {
+			return;
+		}
+		RegistryEntry<DamageType> type = serverWorld.getRegistryManager()
+				.get(RegistryKeys.DAMAGE_TYPE).entryOf(JUDGMENT_DAMAGE_TYPE);
+		DamageSource source = new YaoJudgmentDamageSource(type, this, this);
+		this.fireSonicBoom(target, Float.MAX_VALUE, source);
+		if (target.isAlive()) {
+			target.kill();
+		}
 	}
 
 	/** 开火/开炮前把身体和头都转向目标。 */

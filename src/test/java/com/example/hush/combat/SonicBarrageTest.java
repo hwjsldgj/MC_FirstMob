@@ -163,4 +163,44 @@ class SonicBarrageTest {
 		assertEquals(0, barrage.noDamageTicks());
 		assertEquals(0, barrage.hits());
 	}
+
+	@Test
+	void fiftySecondsEscalatesAndThreeMissesRequestExecution() {
+		SonicBarrage barrage = new SonicBarrage();
+		barrage.observe(ALICE);
+		for (int i = 0; i < SonicBarrage.NO_DAMAGE_TICKS; i++) {
+			barrage.advance();
+		}
+		assertTrue(barrage.isActive());
+		assertFalse(barrage.isEscalated());
+		for (int i = 0; i < SonicBarrage.ESCALATION_TICKS; i++) {
+			barrage.advance();
+		}
+		assertTrue(barrage.isEscalated());
+		assertEquals(2.0F, barrage.damageMultiplier(), 0.0001F);
+		barrage.onSonicMiss();
+		assertEquals(4.0F, barrage.damageMultiplier(), 0.0001F);
+		barrage.onSonicMiss();
+		assertEquals(8.0F, barrage.damageMultiplier(), 0.0001F);
+		barrage.onSonicMiss();
+		assertTrue(barrage.isExecutionPending());
+		assertEquals(SonicBarrage.EXECUTION_SHOTS, barrage.noDamageShots());
+	}
+
+	@Test
+	void actualDamageResetsEscalation() {
+		SonicBarrage barrage = new SonicBarrage();
+		barrage.observe(ALICE);
+		for (int i = 0; i < SonicBarrage.NO_DAMAGE_TICKS + SonicBarrage.ESCALATION_TICKS; i++) {
+			barrage.advance();
+		}
+		assertTrue(barrage.isEscalated());
+		barrage.onSonicMiss();
+		barrage.onSonicMiss();
+		barrage.onDamageDealt(ALICE, false);
+		assertFalse(barrage.isEscalated());
+		assertFalse(barrage.isExecutionPending());
+		assertEquals(0, barrage.noDamageShots());
+		assertEquals(1.0F, barrage.damageMultiplier(), 0.0001F);
+	}
 }

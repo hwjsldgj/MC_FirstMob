@@ -12,7 +12,7 @@ cd D:\pcl\FirstMob
 .\gradlew.bat runClient      # 2. 开发客户端进世界
 ```
 
-1. `build`：`BUILD SUCCESSFUL`，单测 **80** 条全绿。本地 `build` **不校验** JSON 与语言键，这两项由 CI 独立步骤执行（CI 同样跑 `build`）。
+1. `build`：`BUILD SUCCESSFUL`，单测 **82** 条全绿。本地 `build` **不校验** JSON 与语言键，这两项由 CI 独立步骤执行（CI 同样跑 `build`）。
 2. `runClient`：进世界不抛 `InvalidMixinException`；测试前先 `/kill @e[type=hush:yao_yongshou]` 再 `/summon hush:yao_yongshou ~ ~ ~`。
 3. 手工回归：按 [SPEC §10](../SPEC.md#10-验收用例) 逐项做，改到哪条验哪条；改教室加 [§10.1](../SPEC.md#101-村庄教室验收)（G1～G7）。
 4. 服务端冒烟：按 [DEV-ENV §5](../DEV-ENV.md#5-本地复现服务端冒烟) 跑 23 项断言（CI 门槛 23 项全过）。

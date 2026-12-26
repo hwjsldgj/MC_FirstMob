@@ -46,6 +46,7 @@
 | `hush:yao_spit` | `YaoYongshouSpitEntity.DAMAGE_TYPE` | `data/hush/damage_type/yao_spit.json` | 口水；`scaling: never` |
 | `hush:yao_melee` | `YaoYongshouEntity.MELEE_DAMAGE_TYPE` | `data/hush/damage_type/yao_melee.json` | 近战；`scaling: never` |
 | `hush:yao_dash` | `YaoYongshouEntity.DASH_DAMAGE_TYPE` | `data/hush/damage_type/yao_dash.json` | 冲刺接触伤害；`scaling: never`，死亡信息键 `death.attack.yao_dash` |
+| `hush:yao_judgment` | `YaoYongshouEntity.JUDGMENT_DAMAGE_TYPE` | `data/hush/damage_type/yao_judgment.json` | 无伤声波处决伤害；`scaling: never`，死亡信息键 `death.attack.yao_judgment` |
 
 部分穿甲不再新增伤害类型：由 `YaoArmorPiercingDamageSource` 携带穿甲值，经 `LivingEntityArmorMixin` 在护甲结算前后拆开处理。
 
@@ -156,7 +157,7 @@ public class Hush implements ModInitializer {
 | `AngerLedger` | `anger` / `addAnger` / `setAnger`、`markProvoker` / `isProvoker` / `anyProvoker(Predicate<UUID>)`、`retainPlayers(Predicate<UUID>) -> int`、`decayIfDue(now,interval,memory)` / `decayIfDue(now,interval,memory,Predicate<UUID> active)`、`clearHearing`、`markEventHeard` / `markSupplement` / `rollbackSupplement`、`allowMinorNoise` | 纯 Java 的每玩家愤怒、挑衅者资格、配对与限频记忆。`addAnger`/`setAnger` 自动登记挑衅者；`retainPlayers` 仅移除谓词拒绝者的 anger/provokers/全部记忆并返回移除条目数（实体只对死亡玩家拒绝）；带 `active` 谓词的 `decayIfDue` 只衰减活跃玩家，离线/旁观愤怒冻结；`clearHearing` 清空愤怒与听觉/限频记忆但保留挑衅者资格；由 `AngerLedgerTest` 覆盖 |
 | `GazeWatch` | `isWatching(dx, dy, dz, lx, ly, lz, distance)`、`MAX_ANGLE_DEGREES = 60`、`MAX_RANGE = 32` | 纯几何的「玩家是否注视目标」判定，不依赖 Minecraft；由 `GazeWatchTest` 覆盖 |
 | `SonicCycle` | `CHARGE_TICKS = 34`、`INTERVAL_TICKS = 160`、`tick()`（返回本 tick 是否开炮）、`isIdle()`、`isCharging()`、`reset()` | 声波蓄力/间隔节拍；实体持有两个实例（Boss 阶段 / 阶段 1）；由 `SonicCycleTest` 覆盖 |
-| `SonicBarrage` | `NO_DAMAGE_TICKS = 1200`、`REQUIRED_HITS = 2`、`observe(UUID)`、`advance()`、`onDamageDealt(UUID, boolean sonic)`、`reset()`、`isActive()`、`target()`、`noDamageTicks()`、`hits()` | 纯 Java 无伤声波状态机：当前目标、60 秒无实际伤害计时、2 次声波实际命中计数；切换/清空目标整体清零；不依赖 Minecraft；由 `SonicBarrageTest` 覆盖 |
+| `SonicBarrage` | `NO_DAMAGE_TICKS = 1200`、`REQUIRED_HITS = 2`、`ESCALATION_TICKS = 1000`、`EXECUTION_SHOTS = 3`、`observe(UUID)`、`advance()`、`onDamageDealt(UUID, boolean sonic)`、`onSonicMiss()`、`completeExecution()`、`reset()`、`isActive()`、`isEscalated()`、`damageMultiplier()`、`isExecutionPending()`、`noDamageShots()`、`target()`、`noDamageTicks()`、`hits()` | 纯 Java 无伤声波状态机：当前目标、60 秒无实际伤害计时、2 次声波实际命中计数；激活后 50 秒无伤升级并逐次翻倍、3 次未命中标记处决；切换/清空目标整体清零；不依赖 Minecraft；由 `SonicBarrageTest` 覆盖 |
 | `DashState` | `STUCK_WINDOW_TICKS = 200`、`STUCK_DISPLACEMENT = 0.1`、`MAX_DASH_TICKS = 600`、`tickChase(boolean, double x, double z)`（返回是否触发）、`tickDash()`、`endDash()`、`resetStuckWindow()`、`isDashing()`、`dashTicks()` | 纯 Java 冲刺状态机：200 tick 滑动窗口位移比较、30 秒计时与结束重置；`resetStuckWindow()` 在目标切换时清空窗口但保留冲刺状态；由 `DashStateTest` 覆盖 |
 | `ClearArea` | `BOSS_HALF_EXTENT = 2`、`BOSS_CENTER_ABOVE_SUPPORT = 3`、`PHASE4_HALF_EXTENT = 3`、`PHASE4_CENTER_ABOVE_SUPPORT = 4`、`region(halfExtent, centerAboveSupport)`、`BOSS_REGION`、`PHASE4_REGION`、`Offset(x, y, z)` | 纯几何：相对支撑块的 5³（125 格）/7³（343 格）偏移，dy 从 1 开始不含支撑块；由 `ClearAreaTest` 覆盖 |
 | `ClearCooldown` | `TICKS = 900`、`tryBoss(long now)`、`tryPhase4(long now)`、`bossReadyAt()`、`phase4ReadyAt()` | 纯 Java 的两种独立清场冷却状态，只有对应 `try*` 成功才把该冷却设为 `now + 900`；由 `ClearCooldownTest` 覆盖 |

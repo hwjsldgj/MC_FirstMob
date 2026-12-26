@@ -9,5 +9,6 @@
   "subtitles.hush.entity.yao_yongshou.sonic_boom": "姚永寿：音波尖啸",
   "death.attack.yao_spit": "%1$s 被 %2$s 的口水淹死了",
   "death.attack.yao_melee": "%1$s 被 %2$s 一巴掌拍死了",
-  "death.attack.yao_dash": "%1$s 被 %2$s 撞死了"
+  "death.attack.yao_dash": "%1$s 被 %2$s 撞死了",
+  "death.attack.yao_judgment": "%1$s 被姚永寿制裁了"
 }

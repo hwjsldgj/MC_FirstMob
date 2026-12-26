@@ -14,6 +14,23 @@ public final class SonicCycle {
 	public static final int INTERVAL_TICKS = 160;
 
 	private int ticks;
+	private int intervalTicks = INTERVAL_TICKS;
+
+	/** 当前循环长度；升级后可由调用方减半。 */
+	public int intervalTicks() {
+		return this.intervalTicks;
+	}
+
+	/** 修改循环长度；必须大于蓄力 tick，当前循环超过新长度时立即复位。 */
+	public void setIntervalTicks(int ticks) {
+		if (ticks <= CHARGE_TICKS) {
+			throw new IllegalArgumentException("interval must be > CHARGE_TICKS: " + ticks);
+		}
+		this.intervalTicks = ticks;
+		if (this.ticks >= ticks) {
+			this.ticks = 0;
+		}
+	}
 
 	/** 当前循环内已走过的 tick 数（0 表示可以开始蓄力）。 */
 	public int ticks() {
@@ -34,7 +51,7 @@ public final class SonicCycle {
 	public boolean tick() {
 		this.ticks++;
 		boolean fire = this.ticks == CHARGE_TICKS;
-		if (this.ticks >= INTERVAL_TICKS) {
+		if (this.ticks >= this.intervalTicks) {
 			this.ticks = 0;
 		}
 		return fire;

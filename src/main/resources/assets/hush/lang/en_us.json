@@ -9,5 +9,6 @@
   "subtitles.hush.entity.yao_yongshou.sonic_boom": "Yao Yongshou: Sonic Boom",
   "death.attack.yao_spit": "%1$s was drowned in %2$s's spit",
   "death.attack.yao_melee": "%1$s was smacked to death by %2$s",
-  "death.attack.yao_dash": "%1$s was rammed to death by %2$s"
+  "death.attack.yao_dash": "%1$s was rammed to death by %2$s",
+  "death.attack.yao_judgment": "%1$s was judged by Yao Yongshou"
 }
