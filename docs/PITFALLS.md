@@ -4,7 +4,7 @@
 
 ## 1. 目标与索敌
 
-- **P1-01** `targetSelector` 始终为空；反击只由 `damage()` 计数，不靠 `RevengeGoal`/`SpitRevengeGoal`。不要把基类改回羊驼或加回反击 Goal，否则清空目标后会被重新锁回。
+- **P1-01** `targetSelector` 始终为空；反击只由 `damage()` 计数，不靠 `RevengeGoal`/`SpitRevengeGoal`，否则清空目标后会被重新锁回。
 - **P1-02** 同类永不被 `setTarget` 接受，口水永不伤害同类。
 - **P1-03** 未攻击过它、也没发出被它听到声音的玩家不得成为目标：阶段 1 只由愤怒/受击产生目标；阶段 2+ 只能从挑衅者中选，不得回退到任意 `nearestPlayer()`。
 - **P1-04** `nearestPlayer()` 只供空闲跟随/注视，Boss 索敌用 `nearestProvoker`/`getEligibleProvoker`。
@@ -20,7 +20,7 @@
 - **P2-02** 所有阶段 ≤5 格不生成口水；声波蓄力开始后先打完这一发，除非按规则退出声波、目标失效或冲刺打断。
 - **P2-03** 阶段 4 的 >16~24 格随机档：75% 口水 8 点、25% 声波 12 点，均带击退。
 - **P2-04** 和平难度不清零伤害：口水/近战用自定义伤害类型（`yao_spit`/`yao_melee`，`scaling: never`）；声波用 `minecraft:sonic_boom`。
-- **P2-05** 部分穿甲不能拆两次 `damage()`（同一 tick 第二次会走无敌帧）。用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`：在 `applyArmorToDamage` 的 `HEAD` 按原始伤害计算并保存有效穿甲，先减穿甲，`RETURN` 原样加回；不能拿 `RETURN` 里被护甲归约后的 `amount` 再封顶。反例：冲刺 18 点中 10 穿甲，旧实现只掉 16 点；现为 8 点过护甲 + 10 点加回（无甲 18；全套下界合金 12.112）。
+- **P2-05** 部分穿甲不能拆两次 `damage()`（同一 tick 第二次会走无敌帧）。用 `YaoArmorPiercingDamageSource` + `LivingEntityArmorMixin`：在 `applyArmorToDamage` 的 `HEAD` 按原始伤害计算并保存有效穿甲，先减穿甲，`RETURN` 原样加回；不能拿 `RETURN` 里被护甲归约后的 `amount` 再封顶。
 - **P2-06** 穿甲值按本次原始伤害封顶；负值/非有限值按 0 处理，避免变成加血。有效穿甲确定后不得被归约值再次封顶。
 - **P2-07** 击退方向：`takeKnockback(strength, x, z)` 内部会取反，要传「从目标指向攻击者」的向量。声波击退用声波起点指向目标眼部的归一化方向，冲量 `(direction.x × 2.5 × (1 - 抗性), direction.y × 0.5 × (1 - 抗性), direction.z × 2.5 × (1 - 抗性))`；水平合量可小于 2.5×，竖直可向下。
 - **P2-08** 致命伤后不再锁定、吐口水或开炮；死亡动画期间 `tick()` 不推进战斗。阶段 1 目标死亡/移除时立即清目标、反击与还手计数。
@@ -68,14 +68,13 @@
 - **P6-04** 攻击动画用 `ATTACK_START_AGE = age`，渲染按 `age + tickDelta` 插值；不要用会被原版覆盖的 `handSwingProgress`。
 - **P6-05** Mixin 由 Loom 的 `remapJar` 重映射，不需要手写 refmap。
 - **P6-06** `fabric.mod.json` 版本区间保持 `>=1.21.1 <1.21.2`；Mixin 配置 `required: true`。`required: true` 只在受支持版本注入失败时抛 `InvalidMixinException`，不是版本拒载手段。
-- **P6-07** 旧存档的羊驼遗留标签（`Tame`、`ChestedHorse`、`Variant`、`Strength`、`Age`）会被忽略；实体可继续用，血量仍 100。
 
 ## 7. 村庄教室
 
 - **P7-01** `VillageClassroomMixin` 重定向主池 `getElementIndicesInRandomOrder`（`ordinal = 0`）；每村只掷一次 `nextInt(100)`，命中后把教室插到候选首位，原版候选顺序不变。
 - **P7-02** 每村最多一间：只有确认教室实例进入 `children` 后才 `markBuilt()`；不要在命中时立刻标记（可能放不下）。
 - **P7-03** 不要覆盖原版 `houses.json` 或向其中追加教室；注入失败要自然落回普通候选。
-- **P7-04** 模板保持小体积：当前用 `plains_small_house_1`（7×7×7），两个 Jigsaw 连接块 pool 为 `minecraft:empty`，室内 `(3.5, 1.0, 3.5)` 放姚永寿；不要改回大模板。
+- **P7-04** 模板保持小体积：当前用 `plains_small_house_1`（7×7×7），两个 Jigsaw 连接块 pool 为 `minecraft:empty`，室内 `(3.5, 1.0, 3.5)` 放姚永寿。
 - **P7-05** 教室 NBT 保留 `id`、`CustomName`、`PersistenceRequired`；不要写 `UUID`，不要用刷怪笼；替换 `classroom.nbt` 即可换内容。
 
 ## 8. 无伤声波、清场与冲刺
